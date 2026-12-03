@@ -56,6 +56,7 @@ export interface DownloadFileArgs {
   file_id: string;
   output_path?: string;
   inline?: boolean;
+  overwrite?: boolean;
 }
 
 export interface GetPostArgs {

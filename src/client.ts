@@ -1,5 +1,5 @@
 import fetch from 'node-fetch';
-import { AuthenticationMode, Config, loadConfig } from './config.js';
+import { AuthenticationMode, Config, defaultDownloadDirectory, loadConfig } from './config.js';
 import {
   AUTHENTICATION_ERROR_CODES,
   AUTHENTICATION_MODES,
@@ -111,6 +111,16 @@ export class MattermostClient {
     return this.tokenProvider.mode;
   }
 
+  /** True when the server runs in read-only mode: write requests are refused before they are sent */
+  get readOnly(): boolean {
+    return this.config.readOnly === true;
+  }
+
+  /** Absolute folder that file downloads are confined to */
+  get downloadDirectory(): string {
+    return this.config.downloadDirectory ?? defaultDownloadDirectory();
+  }
+
   /** Отмена вызова учитывается только в браузерном режиме: статический режим, как в 1.1.2, от неё не зависит */
   private get cancellationSignal(): AbortSignal | undefined {
     return this.tokenProvider.mode === AUTHENTICATION_MODES.BROWSER ? this.callContext.cancellationSignal : undefined;
@@ -204,7 +214,7 @@ export class MattermostClient {
   }
 
   async getChannels(limit: number = 100, page: number = 0): Promise<ChannelsResponse> {
-    const url = new URL(`${this.baseUrl}/teams/${this.teamId}/channels`);
+    const url = new URL(`${this.baseUrl}/teams/${encodeURIComponent(this.teamId)}/channels`);
     url.searchParams.append('page', page.toString());
     url.searchParams.append('per_page', limit.toString());
 
@@ -239,7 +249,7 @@ export class MattermostClient {
   async getChannel(channelId: string): Promise<Channel> {
     return this.request<Channel>({
       method: HTTP_GET_METHOD,
-      url: `${this.baseUrl}/channels/${channelId}`,
+      url: `${this.baseUrl}/channels/${encodeURIComponent(channelId)}`,
       failureMessage: 'Failed to get channel',
       includeResponseBodyInError: false,
     });
@@ -270,7 +280,7 @@ export class MattermostClient {
       after?: string;
     }
   ): Promise<PostsResponse> {
-    const url = new URL(`${this.baseUrl}/channels/${channelId}/posts`);
+    const url = new URL(`${this.baseUrl}/channels/${encodeURIComponent(channelId)}/posts`);
     url.searchParams.append('page', page.toString());
     url.searchParams.append('per_page', limit.toString());
 
@@ -344,7 +354,7 @@ export class MattermostClient {
   async getPost(postId: string): Promise<Post> {
     return this.request<Post>({
       method: HTTP_GET_METHOD,
-      url: `${this.baseUrl}/posts/${postId}`,
+      url: `${this.baseUrl}/posts/${encodeURIComponent(postId)}`,
       failureMessage: 'Failed to get post',
       includeResponseBodyInError: false,
     });
@@ -353,7 +363,7 @@ export class MattermostClient {
   async patchPost(postId: string, message: string): Promise<Post> {
     return this.request<Post>({
       method: HTTP_PUT_METHOD,
-      url: `${this.baseUrl}/posts/${postId}/patch`,
+      url: `${this.baseUrl}/posts/${encodeURIComponent(postId)}/patch`,
       body: { message },
       failureMessage: 'Failed to edit post',
       /* Текст сервера объясняет отказ при 400 и 403 */
@@ -364,7 +374,7 @@ export class MattermostClient {
   async getPostThread(postId: string): Promise<PostsResponse> {
     return this.request<PostsResponse>({
       method: HTTP_GET_METHOD,
-      url: `${this.baseUrl}/posts/${postId}/thread`,
+      url: `${this.baseUrl}/posts/${encodeURIComponent(postId)}/thread`,
       failureMessage: 'Failed to get post thread',
       includeResponseBodyInError: false,
     });
@@ -373,7 +383,7 @@ export class MattermostClient {
   async getFileInfo(fileId: string): Promise<FileInfo> {
     return this.request<FileInfo>({
       method: HTTP_GET_METHOD,
-      url: `${this.baseUrl}/files/${fileId}/info`,
+      url: `${this.baseUrl}/files/${encodeURIComponent(fileId)}/info`,
       failureMessage: 'Failed to get file info',
       includeResponseBodyInError: false,
     });
@@ -382,7 +392,7 @@ export class MattermostClient {
   async downloadFile(fileId: string): Promise<NodeJS.ReadableStream> {
     return this.requestBinary({
       method: HTTP_GET_METHOD,
-      url: `${this.baseUrl}/files/${fileId}`,
+      url: `${this.baseUrl}/files/${encodeURIComponent(fileId)}`,
       failureMessage: 'Failed to download file',
       includeResponseBodyInError: false,
     });
@@ -426,7 +436,7 @@ export class MattermostClient {
   async getUserProfile(userId: string): Promise<UserProfile> {
     return this.request<UserProfile>({
       method: HTTP_GET_METHOD,
-      url: `${this.baseUrl}/users/${userId}`,
+      url: `${this.baseUrl}/users/${encodeURIComponent(userId)}`,
       failureMessage: 'Failed to get user profile',
       includeResponseBodyInError: false,
     });

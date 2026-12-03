@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Config, describeUnencryptedMattermostUrl, resolveAuthenticationMode, validateConfig } from '../src/config.js';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import {
+  Config,
+  defaultDownloadDirectory,
+  describeUnencryptedMattermostUrl,
+  parseBooleanFlag,
+  resolveAuthenticationMode,
+  resolveDownloadDirectory,
+  validateConfig,
+} from '../src/config.js';
 
 const MATTERMOST_URL = 'https://chat.example.test/api/v4';
 const TEAM_ID = 'team-test';
@@ -57,4 +67,26 @@ test('F3: an http MATTERMOST_URL outside loopback is described as unencrypted', 
   ]) {
     assert.equal(describeUnencryptedMattermostUrl(safeUrl), undefined, safeUrl);
   }
+});
+
+test('F4: read-only flag values 1, true, yes and on enable it, anything else disables it, empty means unset', () => {
+  for (const enabled of ['1', 'true', 'TRUE', ' yes ', 'on', true]) {
+    assert.equal(parseBooleanFlag(enabled), true, String(enabled));
+  }
+  for (const disabled of ['0', 'false', 'no', 'off', 'anything', false]) {
+    assert.equal(parseBooleanFlag(disabled), false, String(disabled));
+  }
+  assert.equal(parseBooleanFlag(undefined), undefined);
+  assert.equal(parseBooleanFlag(''), undefined);
+});
+
+test('F5: the download directory defaults to <tmp>/mattermost-mcp, expands a leading ~ and becomes absolute', () => {
+  const homeDirectory = join(tmpdir(), 'fake-home');
+  assert.equal(defaultDownloadDirectory(), join(tmpdir(), 'mattermost-mcp'));
+  assert.equal(resolveDownloadDirectory(undefined, homeDirectory), defaultDownloadDirectory());
+  assert.equal(resolveDownloadDirectory('  ', homeDirectory), defaultDownloadDirectory());
+  assert.equal(resolveDownloadDirectory('~', homeDirectory), homeDirectory);
+  assert.equal(resolveDownloadDirectory('~/mm', homeDirectory), join(homeDirectory, 'mm'));
+  assert.equal(resolveDownloadDirectory('relative/dir', homeDirectory), resolve('relative/dir'));
+  assert.equal(resolveDownloadDirectory('~user/dir', homeDirectory), resolve('~user/dir'));
 });

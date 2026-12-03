@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import {
@@ -34,6 +35,42 @@ export interface Config {
   token: string;
   teamId: string;
   monitoring?: MonitoringConfig;
+  /** Write tools are hidden and refused, the client refuses write requests */
+  readOnly?: boolean;
+  /** Absolute folder that mattermost_download_file is confined to */
+  downloadDirectory?: string;
+}
+
+export const DEFAULT_DOWNLOAD_DIRECTORY_NAME = 'mattermost-mcp';
+const TRUTHY_FLAG_VALUES = ['1', 'true', 'yes', 'on'];
+
+export function defaultDownloadDirectory(): string {
+  return path.join(os.tmpdir(), DEFAULT_DOWNLOAD_DIRECTORY_NAME);
+}
+
+/** Interprets a CLI/env flag value: 1, true, yes, on (any case) enable it */
+export function parseBooleanFlag(value: string | boolean | undefined): boolean | undefined {
+  if (value === undefined || value === '') {
+    return undefined;
+  }
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  return TRUTHY_FLAG_VALUES.includes(value.trim().toLowerCase());
+}
+
+/** Expands a leading ~ and makes the folder absolute */
+export function resolveDownloadDirectory(directory: string | undefined, homeDirectory: string = os.homedir()): string {
+  if (directory === undefined || directory.trim() === '') {
+    return defaultDownloadDirectory();
+  }
+  let expanded = directory;
+  if (expanded === '~') {
+    expanded = homeDirectory;
+  } else if (expanded.startsWith('~/') || expanded.startsWith('~\\')) {
+    expanded = path.join(homeDirectory, expanded.slice(2));
+  }
+  return path.resolve(expanded);
 }
 
 /**
@@ -50,8 +87,8 @@ function parseCliArgs(): Record<string, string> {
     if (arg.startsWith('--')) {
       // Handle --key=value format
       if (arg.includes('=')) {
-        const [key, value] = arg.slice(2).split('=');
-        args[key] = value;
+        const separatorIndex = arg.indexOf('=');
+        args[arg.slice(2, separatorIndex)] = arg.slice(separatorIndex + 1);
       }
       // Handle --key value format
       else {
@@ -86,6 +123,8 @@ OPTIONS:
   --url <url>          Mattermost API URL (e.g., https://mattermost.example.com/api/v4)
   --token <token>      Mattermost personal access token (optional, see BROWSER SIGN-IN)
   --team-id <id>       Mattermost team ID
+  --read-only          Disable all tools that change Mattermost (post, reply, react, edit, monitoring)
+  --download-dir <dir> Folder that mattermost_download_file saves into (default: <tmp>/mattermost-mcp)
   --run-monitoring     Run topic monitoring immediately on startup
   --exit-after-monitoring  Exit after running monitoring (use with --run-monitoring)
   --help               Show this help message
@@ -94,6 +133,8 @@ ENVIRONMENT VARIABLES:
   MATTERMOST_URL       Mattermost API URL
   MATTERMOST_TOKEN     Mattermost personal access token (optional, see BROWSER SIGN-IN)
   MATTERMOST_TEAM_ID   Mattermost team ID
+  MATTERMOST_READ_ONLY Set to 1/true/yes to enable read-only mode
+  MATTERMOST_MCP_DOWNLOAD_DIR  Folder that mattermost_download_file saves into
 
 BROWSER SIGN-IN (no token):
   Without a token the server signs in to Mattermost through a visible Chromium window.
@@ -224,6 +265,16 @@ export function loadConfig(): Config {
       fileConfig.teamId ||
       '',
     monitoring: fileConfig.monitoring,
+    readOnly:
+      parseBooleanFlag(cliArgs['read-only']) ??
+      parseBooleanFlag(process.env.MATTERMOST_READ_ONLY) ??
+      parseBooleanFlag(fileConfig.readOnly) ??
+      false,
+    downloadDirectory: resolveDownloadDirectory(
+      cliArgs['download-dir'] ||
+      process.env.MATTERMOST_MCP_DOWNLOAD_DIR ||
+      fileConfig.downloadDirectory
+    ),
   };
 
   // Validate required fields

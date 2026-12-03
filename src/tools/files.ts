@@ -1,18 +1,16 @@
 import { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readFile, rename, rm, stat } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { lstat, mkdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { HTTP_STATUS_FORBIDDEN, HTTP_STATUS_NOT_FOUND } from "../authentication/constants.js";
+import { HTTP_STATUS_FORBIDDEN, HTTP_STATUS_NOT_FOUND, PRIVATE_DIRECTORY_MODE } from "../authentication/constants.js";
 import { MattermostClient, MattermostRequestError } from "../client.js";
 import { DownloadFileArgs, FileInfo, GetFileInfoArgs } from "../types.js";
 import { createErrorResult } from "./errorResult.js";
 import { isValidMattermostId } from "./mattermostId.js";
 import { formatFile } from "./postFormatting.js";
 
-export const DOWNLOAD_DIRECTORY_NAME = "mattermost-mcp";
 export const PARTIAL_FILE_SUFFIX = ".part";
 export const INLINE_IMAGE_MAX_BYTES = 1024 * 1024;
 /** Только растровые форматы: SVG и редкие типы клиенты MCP отвергают */
@@ -20,13 +18,17 @@ export const INLINE_IMAGE_MIME_TYPES: readonly string[] = ["image/png", "image/j
 export const INVALID_FILE_ID_MESSAGE = "Invalid file_id: expected a 26-character Mattermost id";
 export const INLINE_SKIPPED_SIZE_REASON = "Inline skipped: file is larger than 1 MB";
 export const INLINE_SKIPPED_READ_FAILED_REASON = "Inline skipped: the saved file could not be read";
+export const OUTPUT_PATH_NOT_RELATIVE_MESSAGE =
+  "Invalid output_path: it must be a relative path inside the download directory (absolute paths, ~ and drive letters are not allowed)";
+export const OUTPUT_PATH_OUTSIDE_MESSAGE = "Invalid output_path: it points outside the download directory";
 
 const FILE_NOT_FOUND_ERROR_CODE = "ENOENT";
-const HOME_DIRECTORY_SHORTCUT = "~";
-const HOME_DIRECTORY_PREFIXES = ["~/", "~\\"];
 const PATH_SEPARATOR_PATTERN = /[\\/]/;
 const TRAILING_SEPARATORS_PATTERN = /[\\/]+$/;
 const NAMES_OUTSIDE_DIRECTORY = ["", ".", ".."];
+const HOME_DIRECTORY_SHORTCUT = "~";
+const DRIVE_LETTER_PATTERN = /^[a-zA-Z]:/;
+const SHARED_WRITE_PERMISSION_BITS = 0o022;
 
 export function createInlineSkippedTypeReason(mimeType: string): string {
   return `Inline skipped: ${mimeType} is not one of ${INLINE_IMAGE_MIME_TYPES.join(", ")}`;
@@ -40,6 +42,13 @@ export function createFileForbiddenMessage(fileId: string): string {
   return `No permission to access file ${fileId}`;
 }
 
+export function createFileExistsMessage(path: string): string {
+  return `A file already exists at ${path}. Pass overwrite=true to replace it.`;
+}
+
+/** Ошибка пути назначения: текст уходит модели как есть */
+export class DownloadPathError extends Error {}
+
 /** Операции с диском после скачивания, подменяются в тестах без глобальных моков */
 export interface DownloadFileSystem {
   rm(path: string, options: { force: boolean }): Promise<void>;
@@ -48,9 +57,8 @@ export interface DownloadFileSystem {
 }
 
 export interface DownloadFileDependencies {
-  temporaryDirectory: string;
-  homeDirectory: string;
-  cwd: string;
+  /** Absolute folder every download is confined to */
+  downloadDirectory: string;
   fileSystem?: DownloadFileSystem;
 }
 
@@ -61,9 +69,8 @@ export type InlineImageDecision = { inline: true } | { inline: false; reason: st
 export interface DownloadTargetOptions {
   outputPath?: string;
   fileInfo: Pick<FileInfo, "id" | "name">;
-  temporaryDirectory: string;
-  homeDirectory: string;
-  cwd: string;
+  /** Real path of the download directory, see prepareDownloadDirectory */
+  downloadDirectory: string;
   stat?: (path: string) => Promise<{ isDirectory(): boolean }>;
 }
 
@@ -84,7 +91,7 @@ export const getFileInfoTool: Tool = {
 
 export const downloadFileTool: Tool = {
   name: "mattermost_download_file",
-  description: "Download a file attached to a Mattermost post to the local disk and return its absolute path and metadata. Without output_path the file is saved to the system temporary directory as mattermost-mcp/{file_id}_{name}. An existing file at the target path is overwritten. With inline=true a PNG, JPEG, GIF or WebP image up to 1 MB is also returned as image content; for other types or larger files the response explains why inline was skipped.",
+  description: "Download a file attached to a Mattermost post to the server's download directory and return its absolute path and metadata. Files can only be saved inside the download directory (configured by the user, by default the system temporary directory /mattermost-mcp). Without output_path the file is saved as {file_id}_{name}, replacing an earlier download of the same file. With inline=true a PNG, JPEG, GIF or WebP image up to 1 MB is also returned as image content; for other types or larger files the response explains why inline was skipped.",
   inputSchema: {
     type: "object",
     properties: {
@@ -94,7 +101,12 @@ export const downloadFileTool: Tool = {
       },
       output_path: {
         type: "string",
-        description: "Where to save the file. An existing directory or a path ending with / or \\ is a directory: the file is saved inside it with its original name and missing directories are created. Any other path is the file path, missing parent directories are created. A leading ~ is expanded to the home directory, relative paths are resolved from the server working directory.",
+        description: "Relative path inside the download directory. An existing directory or a path ending with / is a directory: the file is saved inside it with its original name. Any other path is the file path. Missing directories are created. Absolute paths, ~ and paths that leave the download directory are rejected.",
+      },
+      overwrite: {
+        type: "boolean",
+        description: "If true, replace an existing file at output_path. Without it an existing file is never overwritten.",
+        default: false,
       },
       inline: {
         type: "boolean",
@@ -112,45 +124,136 @@ export function sanitizeFileName(name: string, fallback: string): string {
   return NAMES_OUTSIDE_DIRECTORY.includes(baseName) ? fallback : baseName;
 }
 
-/** Раскрывается только ведущая ~ текущего пользователя, ~user остаётся как есть */
-export function expandHomeDirectory(outputPath: string, homeDirectory: string): string {
-  if (outputPath === HOME_DIRECTORY_SHORTCUT) {
-    return homeDirectory;
-  }
-  const prefix = HOME_DIRECTORY_PREFIXES.find((homePrefix) => outputPath.startsWith(homePrefix));
-  if (prefix === undefined) {
-    return outputPath;
-  }
-  return join(homeDirectory, outputPath.slice(prefix.length));
-}
-
 function isErrorWithCode(error: unknown, code: string): boolean {
   return error instanceof Error && (error as NodeJS.ErrnoException).code === code;
 }
 
+/** True when candidate is the directory itself or below it */
+export function isInsideDirectory(directory: string, candidate: string): boolean {
+  const relativePath = relative(directory, candidate);
+  return relativePath === "" || (!relativePath.startsWith(`..${sep}`) && relativePath !== ".." && !isAbsolute(relativePath));
+}
+
+/**
+ * Checks output_path without touching the disk, so an unsafe path is refused before any request.
+ * @throws DownloadPathError for absolute paths, ~, drive letters and paths that leave the directory
+ */
+export function assertSafeOutputPath(outputPath: string, downloadDirectory: string): void {
+  if (
+    isAbsolute(outputPath) ||
+    win32.isAbsolute(outputPath) ||
+    DRIVE_LETTER_PATTERN.test(outputPath) ||
+    outputPath.startsWith(HOME_DIRECTORY_SHORTCUT)
+  ) {
+    throw new DownloadPathError(OUTPUT_PATH_NOT_RELATIVE_MESSAGE);
+  }
+  const normalizedPath = outputPath.replace(/\\/g, "/");
+  if (!isInsideDirectory(downloadDirectory, resolve(downloadDirectory, normalizedPath))) {
+    throw new DownloadPathError(OUTPUT_PATH_OUTSIDE_MESSAGE);
+  }
+}
+
+/**
+ * Creates the download directory (0700) and returns its real path.
+ * A directory or symlink owned by another user is refused: in a shared /tmp it could be planted to redirect writes.
+ */
+export async function prepareDownloadDirectory(downloadDirectory: string): Promise<string> {
+  await mkdir(downloadDirectory, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+  const currentUserId = typeof process.getuid === "function" ? process.getuid() : undefined;
+  const linkStats = await lstat(downloadDirectory);
+  const realDirectory = await realpath(downloadDirectory);
+  const directoryStats = await stat(realDirectory);
+  if (!directoryStats.isDirectory()) {
+    throw new DownloadPathError(`Download directory ${downloadDirectory} is not a directory`);
+  }
+  if (currentUserId !== undefined) {
+    if (linkStats.uid !== currentUserId || directoryStats.uid !== currentUserId) {
+      throw new DownloadPathError(`Download directory ${downloadDirectory} is owned by another user, refusing to write there`);
+    }
+    if ((directoryStats.mode & SHARED_WRITE_PERMISSION_BITS) !== 0) {
+      throw new DownloadPathError(
+        `Download directory ${downloadDirectory} is writable by group or others. Run chmod go-w ${realDirectory}, then retry.`,
+      );
+    }
+  }
+  return realDirectory;
+}
+
+/** Real path of the deepest existing ancestor, so a symlink inside the directory cannot lead outside */
+async function realpathOfDeepestExistingAncestor(path: string): Promise<string> {
+  let current = path;
+  for (;;) {
+    try {
+      return join(await realpath(current), relative(current, path));
+    } catch (error) {
+      if (!isErrorWithCode(error, FILE_NOT_FOUND_ERROR_CODE)) {
+        throw error;
+      }
+      const parent = dirname(current);
+      if (parent === current) {
+        throw error;
+      }
+      current = parent;
+    }
+  }
+}
+
+async function assertInsideAfterSymlinks(downloadDirectory: string, path: string): Promise<void> {
+  if (!isInsideDirectory(downloadDirectory, await realpathOfDeepestExistingAncestor(path))) {
+    throw new DownloadPathError(OUTPUT_PATH_OUTSIDE_MESSAGE);
+  }
+}
+
 export async function resolveDownloadTarget(options: DownloadTargetOptions): Promise<string> {
-  const { outputPath, fileInfo, temporaryDirectory, homeDirectory, cwd, stat: statPath = stat } = options;
+  const { outputPath, fileInfo, downloadDirectory, stat: statPath = stat } = options;
   const fileName = sanitizeFileName(fileInfo.name, fileInfo.id);
 
   if (outputPath === undefined || outputPath === "") {
-    return resolve(temporaryDirectory, DOWNLOAD_DIRECTORY_NAME, `${fileInfo.id}_${fileName}`);
+    return join(downloadDirectory, `${fileInfo.id}_${fileName}`);
   }
 
-  const expandedPath = expandHomeDirectory(outputPath, homeDirectory);
-  if (TRAILING_SEPARATORS_PATTERN.test(expandedPath)) {
-    const directoryPath = expandedPath.replace(TRAILING_SEPARATORS_PATTERN, "");
-    return join(resolve(cwd, directoryPath === "" ? expandedPath : directoryPath), fileName);
+  assertSafeOutputPath(outputPath, downloadDirectory);
+  const normalizedPath = outputPath.replace(/\\/g, "/");
+
+  let targetPath: string;
+  if (TRAILING_SEPARATORS_PATTERN.test(normalizedPath)) {
+    targetPath = join(resolve(downloadDirectory, normalizedPath.replace(TRAILING_SEPARATORS_PATTERN, "")), fileName);
+  } else {
+    const absolutePath = resolve(downloadDirectory, normalizedPath);
+    try {
+      const stats = await statPath(absolutePath);
+      targetPath = stats.isDirectory() ? join(absolutePath, fileName) : absolutePath;
+    } catch (error) {
+      if (!isErrorWithCode(error, FILE_NOT_FOUND_ERROR_CODE)) {
+        throw error;
+      }
+      targetPath = absolutePath;
+    }
   }
 
-  const absolutePath = resolve(cwd, expandedPath);
+  if (!isInsideDirectory(downloadDirectory, targetPath) || targetPath === downloadDirectory) {
+    throw new DownloadPathError(OUTPUT_PATH_OUTSIDE_MESSAGE);
+  }
+  await assertInsideAfterSymlinks(downloadDirectory, dirname(targetPath));
+  return targetPath;
+}
+
+/** An existing entry at the target is replaced only with overwrite; a symlink is never written through */
+async function assertTargetWritable(targetPath: string, overwrite: boolean): Promise<void> {
+  let targetStats;
   try {
-    const stats = await statPath(absolutePath);
-    return stats.isDirectory() ? join(absolutePath, fileName) : absolutePath;
+    targetStats = await lstat(targetPath);
   } catch (error) {
     if (isErrorWithCode(error, FILE_NOT_FOUND_ERROR_CODE)) {
-      return absolutePath;
+      return;
     }
     throw error;
+  }
+  if (targetStats.isDirectory()) {
+    throw new DownloadPathError(`A directory already exists at ${targetPath}`);
+  }
+  if (!overwrite) {
+    throw new DownloadPathError(createFileExistsMessage(targetPath));
   }
 }
 
@@ -165,6 +268,9 @@ export function decideInlineImage(mimeType: string, byteLength: number): InlineI
 }
 
 function describeFileError(error: unknown, fileId: string): string {
+  if (error instanceof DownloadPathError) {
+    return error.message;
+  }
   if (error instanceof MattermostRequestError) {
     if (error.status === HTTP_STATUS_NOT_FOUND) {
       return createFileNotFoundMessage(fileId);
@@ -208,34 +314,40 @@ export async function handleGetFileInfo(
 export async function handleDownloadFile(
   client: MattermostClient,
   args: DownloadFileArgs,
-  dependencies: DownloadFileDependencies = {
-    temporaryDirectory: tmpdir(),
-    homeDirectory: homedir(),
-    cwd: process.cwd(),
-  }
+  dependencies: DownloadFileDependencies = { downloadDirectory: client.downloadDirectory }
 ) {
-  const { file_id, output_path, inline = false } = args;
+  const { file_id, output_path, inline = false, overwrite = false } = args;
   if (!isValidMattermostId(file_id)) {
     return createErrorResult(INVALID_FILE_ID_MESSAGE);
   }
-  const { fileSystem = NODE_FILE_SYSTEM, ...directories } = dependencies;
+  if (output_path !== undefined && typeof output_path !== "string") {
+    return createErrorResult(OUTPUT_PATH_NOT_RELATIVE_MESSAGE);
+  }
+  const { fileSystem = NODE_FILE_SYSTEM, downloadDirectory } = dependencies;
 
   let partialPath: string | undefined;
   try {
+    if (output_path) {
+      assertSafeOutputPath(output_path, resolve(downloadDirectory));
+    }
+    const realDownloadDirectory = await prepareDownloadDirectory(downloadDirectory);
     const fileInfo = await client.getFileInfo(file_id);
     let inlineDecision = inline ? decideInlineImage(fileInfo.mime_type, fileInfo.size) : undefined;
     const targetPath = await resolveDownloadTarget({
       outputPath: output_path,
       fileInfo: { id: file_id, name: fileInfo.name },
-      ...directories,
+      downloadDirectory: realDownloadDirectory,
       stat: fileSystem.stat,
     });
-    await mkdir(dirname(targetPath), { recursive: true });
+    /* Путь по умолчанию принадлежит серверу и привязан к file_id, его повторная загрузка перезаписывает файл */
+    await assertTargetWritable(targetPath, overwrite || !output_path);
+    await mkdir(dirname(targetPath), { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+    await assertInsideAfterSymlinks(realDownloadDirectory, dirname(targetPath));
 
     /* Запись во временный файл и rename: при сбое старый файл по тому же пути не тронут, параллельные загрузки не пересекаются */
-    partialPath = `${targetPath}.${randomUUID()}${PARTIAL_FILE_SUFFIX}`;
+    partialPath = join(dirname(targetPath), `.${basename(targetPath)}.${randomUUID()}${PARTIAL_FILE_SUFFIX}`);
     const body = await client.downloadFile(file_id);
-    await pipeline(body, createWriteStream(partialPath));
+    await pipeline(body, createWriteStream(partialPath, { flags: "wx" }));
     await rename(partialPath, targetPath);
     partialPath = undefined;
 
