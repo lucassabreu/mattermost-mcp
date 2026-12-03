@@ -2,6 +2,11 @@ import { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { MattermostClient } from "../client.js";
 import { ListChannelsArgs, GetChannelHistoryArgs } from "../types.js";
 import { formatPostAttachments } from "./postFormatting.js";
+import { createErrorResult } from "./errorResult.js";
+import { findInvalidIdField } from "./mattermostId.js";
+
+/** Без limit история читается целиком, но не больше этого числа сообщений */
+export const MAX_HISTORY_POSTS = 1000;
 
 // Tool definition for listing channels
 export const listChannelsTool: Tool = {
@@ -32,7 +37,7 @@ export const listChannelsTool: Tool = {
 // Tool definition for getting channel history
 export const getChannelHistoryTool: Tool = {
   name: "mattermost_get_channel_history",
-  description: "Get messages from a Mattermost channel. By default returns ALL messages. Use limit parameter to restrict the number of messages.",
+  description: "Get messages from a Mattermost channel. Without limit returns the most recent messages, up to 1000. Use limit and page to paginate.",
   inputSchema: {
     type: "object",
     properties: {
@@ -42,7 +47,7 @@ export const getChannelHistoryTool: Tool = {
       },
       limit: {
         type: "number",
-        description: "Number of messages to retrieve. If not specified or 0, returns ALL messages from the channel.",
+        description: "Number of messages to retrieve per page. If not specified or 0, returns the most recent messages, up to 1000.",
       },
       page: {
         type: "number",
@@ -94,7 +99,6 @@ export async function handleListChannels(
             type: "text",
             text: JSON.stringify({
               error: "API response missing channels array",
-              raw_response: response
             }, null, 2),
           },
         ],
@@ -157,7 +161,18 @@ export async function handleGetChannelHistory(
     after_post_id,
   } = args;
 
-  // If limit is not specified or is 0, get all messages
+  const invalidId = findInvalidIdField({ ...args }, ["channel_id"], ["before_post_id", "after_post_id"]);
+  if (invalidId !== undefined) {
+    return createErrorResult(invalidId);
+  }
+  if (limit !== undefined && limit !== null && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 0)) {
+    return createErrorResult("Invalid limit: expected a non-negative integer");
+  }
+  if (typeof page !== "number" || !Number.isInteger(page) || page < 0) {
+    return createErrorResult("Invalid page: expected a non-negative integer");
+  }
+
+  // If limit is not specified or is 0, get the most recent messages up to MAX_HISTORY_POSTS
   const getAll = !limit || limit === 0;
 
   try {
@@ -189,6 +204,7 @@ export async function handleGetChannelHistory(
         since: sinceTimestamp,
         before: before_post_id,
         after: after_post_id,
+        maxPosts: MAX_HISTORY_POSTS,
       });
     } else {
       response = await client.getPostsForChannel(channel_id, limit, page, {

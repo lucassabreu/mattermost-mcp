@@ -1,6 +1,8 @@
 import { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { MattermostClient } from "../client.js";
 import { GetUsersArgs, GetUserProfileArgs } from "../types.js";
+import { createErrorResult } from "./errorResult.js";
+import { createInvalidIdMessage, isValidMattermostId } from "./mattermostId.js";
 
 // Tool definition for getting users
 export const getUsersTool: Tool = {
@@ -98,7 +100,10 @@ export async function handleGetUserProfile(
   args: GetUserProfileArgs
 ) {
   const { user_id } = args;
-  
+  if (!isValidMattermostId(user_id)) {
+    return createErrorResult(createInvalidIdMessage("user_id"));
+  }
+
   try {
     const user = await client.getUserProfile(user_id);
     
