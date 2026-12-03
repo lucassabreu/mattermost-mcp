@@ -47,7 +47,7 @@ const TWO_WORKERS = 2;
 const THREE_WORKERS = 3;
 const JSON_LINE_START = '{';
 
-/* Порог брошенности 8000 мс больше границы удержания 5000 + 200 + 500 + 500 = 6200 мс */
+/* The abandonment threshold of 8000 ms is greater than the hold bound 5000 + 200 + 500 + 500 = 6200 ms */
 const LOGIN_WORKER_TIMINGS: Partial<AuthenticationTimings> = {
   loginTimeoutMilliseconds: 5_000,
   progressIntervalMilliseconds: 200,
@@ -64,8 +64,8 @@ const LOGIN_WORKER_TIMINGS: Partial<AuthenticationTimings> = {
 };
 
 /*
- * Граница удержания после обновления 1500 + 100 + 200 + 200 = 2000 мс меньше порога 3000 мс,
- * а установка 4000 мс длиннее и порога, и срока ожидания 1500 мс
+ * The hold bound after refresh 1500 + 100 + 200 + 200 = 2000 ms is less than the threshold of 3000 ms,
+ * and the 4000 ms installation is longer than both the threshold and the 1500 ms wait deadline
  */
 const INSTALLATION_WORKER_TIMINGS: Partial<AuthenticationTimings> = {
   ...LOGIN_WORKER_TIMINGS,
@@ -81,7 +81,7 @@ const temporaryDirectories: string[] = [];
 const startedChildren: Array<ChildProcessByStdio<null, Readable, Readable>> = [];
 
 after(async () => {
-  /* Упавший тест не должен оставлять свои процессы: сигнал только по PID своих детей */
+  /* A failed test must not leave its processes behind: signal only by the PID of its children */
   for (const child of startedChildren) {
     if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
       process.kill(child.pid, FIXTURE_KILL_SIGNAL);
@@ -167,7 +167,7 @@ function startWorker(fixtureArguments: readonly string[]): StartedWorker {
       resolve({ processId, result: parseResultLine(standardOutput, standardError), standardOutput, standardError });
     });
   });
-  /* Воркер, упавший до ready, не должен подвешивать ожидание барьера */
+  /* A worker that failed before ready must not hang the barrier wait */
   const readyOrFailure = Promise.race([
     ready,
     finished.then(() => {

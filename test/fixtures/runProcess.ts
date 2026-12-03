@@ -8,7 +8,7 @@ export interface ProcessResult {
   standardError: string;
 }
 
-/** Запуск дочернего процесса теста с трубами; вывод копится целиком, итог по событию close */
+/** Runs a test's child process with pipes; output is accumulated in full, the result comes on the close event */
 export function runProcess(
   command: string,
   commandArguments: readonly string[],

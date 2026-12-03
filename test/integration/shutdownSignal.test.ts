@@ -40,7 +40,7 @@ const fakeCliProcessIdPaths: string[] = [];
 const fakeCliPath = fileURLToPath(new URL(`../fixtures/${FIXTURE_FILE_NAMES.FAKE_PLAYWRIGHT_CLI}`, import.meta.url));
 
 after(async () => {
-  /* Упавший тест не должен оставлять свои процессы: сигнал только по PID своих детей и фейкового cli.js */
+  /* A failed test must not leave its processes behind: signal only by the PID of its children and of the fake cli.js */
   for (const child of startedChildren) {
     if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
       process.kill(child.pid, FIXTURE_KILL_SIGNAL);
@@ -48,7 +48,7 @@ after(async () => {
   }
   for (const processIdPath of fakeCliProcessIdPaths) {
     const processId = readProcessId(processIdPath);
-    /* PID из файла мог уже достаться чужому процессу, поэтому сигнал только процессу с путём фейкового cli.js в команде */
+    /* The PID from the file may already belong to someone else's process, so signal only a process whose command contains the fake cli.js path */
     if (processId !== undefined && readProcessCommandLine(processId)?.includes(fakeCliPath)) {
       process.kill(processId, FIXTURE_KILL_SIGNAL);
     }

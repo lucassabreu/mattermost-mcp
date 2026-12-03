@@ -116,7 +116,7 @@ interface LoginLockHooks {
   renew?: (renew: () => Promise<LoginLockRenewalResult>, callIndex: number) => Promise<LoginLockRenewalResult>;
 }
 
-/** Настоящая блокировка с журналом событий и швами для порядка гонок */
+/** Real lock with an event log and seams for race ordering */
 class JournalingLoginLock extends LoginLock {
   readonly hooks: LoginLockHooks = {};
   readonly acquiredAtMilliseconds: number[] = [];
@@ -205,12 +205,12 @@ interface SessionTestOptions {
   installed?: boolean;
   installer?: Omit<FakeBrowserInstallerOptions, 'launcher' | 'clock' | 'events'>;
   raceHook?: LoginLockOptions['raceHook'];
-  /** Вход на основе настоящего createBrowserLogin с фейковым контекстом браузера */
+  /** Login based on the real createBrowserLogin with a fake browser context */
   realBrowserLoginContext?: FakeLoginBrowserContext;
   validateToken?: (candidateToken: string) => Promise<TokenValidationResult>;
   readToken?: (read: () => Promise<string | undefined>) => Promise<string | undefined>;
   timings?: Partial<AuthenticationTimings>;
-  /** Вызывается после записи каждой строки лога сессии и может бросить, чтобы оборвать зациклившийся вызов */
+  /** Called after each session log line is written and may throw to break out of a looping call */
   onSessionLog?: (message: string) => void;
 }
 
@@ -329,7 +329,7 @@ async function createSessionHarness(options: SessionTestOptions = {}): Promise<S
     writeLockRecord: async (record) => {
       await ensureStateDirectory(paths);
       const rawContent = JSON.stringify(record);
-      /* Запись через rename, чтобы сессия никогда не прочитала неполный файл */
+      /* Write via rename so the session never reads an incomplete file */
       const temporaryPath = `${paths.loginLockPath}.${randomUUID()}.test${TEMPORARY_FILE_EXTENSION}`;
       await writeFile(temporaryPath, rawContent, { mode: PRIVATE_FILE_MODE });
       await rename(temporaryPath, paths.loginLockPath);
@@ -368,7 +368,7 @@ function countEvents(events: readonly string[], event: string): number {
   return events.filter((entry) => entry === event).length;
 }
 
-/** Таймаут теста не останавливает асинхронный цикл, поэтому повторное ожидание отменённой попытки обрывается из лога */
+/** The test timeout does not stop the async loop, so the repeated wait of a cancelled attempt is cut off from the log */
 function createCancelledAttemptWaitGuard(): (message: string) => void {
   let waitCount = 0;
   return (message) => {
@@ -831,8 +831,8 @@ test('N17: the token validator maps statuses, exceptions and timeouts', { timeou
       request.signal?.addEventListener('abort', () => reject(request.signal?.reason), { once: true });
     });
   /*
-   * Таймер AbortSignal.timeout не держит цикл событий, а фейковый fetch не открывает сокет. Раннер тестов Node 22,
-   * в отличие от Node 24, свой таймаут тоже не держит, и без этого таймера файл завершается до срабатывания сигнала
+   * The AbortSignal.timeout timer does not hold the event loop, and the fake fetch does not open a socket. The Node 22 test runner,
+   * unlike Node 24, does not hold its own timeout either, and without this timer the file finishes before the signal fires
    */
   const eventLoopKeeper = setTimeout(() => undefined, FAKE_CLOCK_TEST_TIMEOUT_MILLISECONDS);
   try {
@@ -1233,7 +1233,7 @@ test('N28 (d): a call cancelled while waiting starts no installation after takin
   await harness.clock.waitForPendingSleeps(1);
   await harness.writeLockRecord({ ...liveRecord, processId: DEAD_PROCESS_ID });
 
-  /* Кроме шага опроса часы видят короткоживущий сон интервала обновления, поэтому запас шагов больше двух */
+  /* Besides the polling step, the clock sees the short refresh-interval sleep, so the step margin is greater than two */
   await advanceClockUntilSettled(harness.clock, recovery, { maximumSteps: 5 });
   await expectAuthenticationError(recovery.promise, 'BROWSER_INSTALLATION_FAILED');
   assert.equal(harness.installer.callCount, 1);
@@ -1388,7 +1388,7 @@ test('N28 (h): a call waiting for a cancelled attempt never joins the settled at
   await harness.installer.waitForCalls(1);
   const waitedRecovery = getPendingRecovery(harness.session) as { promise: Promise<string>; settled: boolean } | undefined;
   assert.ok(waitedRecovery);
-  /* Обработчик зарегистрирован раньше ожидания второго вызова, поэтому ссылка возвращается до его продолжения */
+  /* The handler is registered before the second call's wait, so the link is returned before its continuation */
   waitedRecovery.promise.catch(() => {
     Reflect.set(harness.session, 'pendingRecovery', waitedRecovery);
   });
@@ -1532,7 +1532,7 @@ test('N29: the extension limit takes the holder step allowance from the configur
     },
   });
 
-  /* 60 + 2 × 1 + 2 × 2 + 100 + (1 + 2 + 3) = 172 с от первого появления записи */
+  /* 60 + 2 × 1 + 2 × 2 + 100 + (1 + 2 + 3) = 172 s from the entry's first appearance */
   await expectAuthenticationError(call.promise, 'LOGIN_TIMEOUT');
   assert.ok(settledAfterMilliseconds >= 172_000 && settledAfterMilliseconds <= 174_000, `timed out after ${settledAfterMilliseconds} ms`);
 });

@@ -224,7 +224,7 @@ test('P7: system clock sleep resolves on abort and removes its timer', async (t)
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const mockedSetTimeout = globalThis.setTimeout;
   let firedTimerCount = 0;
-  /* Обёртка над подменённым setTimeout считает сработавшие обратные вызовы */
+  /* A wrapper over the substituted setTimeout counts the callbacks that fired */
   globalThis.setTimeout = ((callback: () => void, milliseconds?: number) =>
     mockedSetTimeout(() => {
       firedTimerCount += 1;

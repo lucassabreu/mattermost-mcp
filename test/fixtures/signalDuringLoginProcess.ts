@@ -1,6 +1,6 @@
 /**
- * Держатель login.lock с открытым фейковым окном входа, которое не отдаёт cookie.
- * Печатает строку waiting, когда фейковое окно открыто, и ждёт сигнала от теста.
+ * Holder of login.lock with an open fake login window that does not yield cookies.
+ * Prints a waiting line when the fake window is open, and waits for a signal from the test.
  */
 import { createStderrAuthenticationLogger, installProcessShutdownHandlers } from '../../src/authentication/runtime.js';
 import { createTokenProvider, createToolCallContext } from '../../src/authentication/session.js';
@@ -38,7 +38,7 @@ installProcessShutdownHandlers(() => {
   }
 });
 
-/* Блокировка берётся до запуска окна, поэтому после launch login.lock уже на диске */
+/* The lock is taken before the window launches, so after launch login.lock is already on disk */
 const launchPollHandle = setInterval(() => {
   if (launcher.launchCalls.length > 0) {
     clearInterval(launchPollHandle);

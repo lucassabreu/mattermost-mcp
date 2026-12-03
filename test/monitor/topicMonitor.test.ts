@@ -153,7 +153,7 @@ test('M3: a monitor run in a browser session without a token file is skipped wit
   const logs = createLogCapture();
   const launcher = new FakeLoginBrowserLauncher();
   const http = new FakeHttp(MONITORING_SCENARIO);
-  /* Ручные часы: ошибочный интерактивный путь не держит тест реальными ожиданиями входа */
+  /* Manual clock: the failing interactive path does not hold the test on real login waits */
   const tokenProvider = createTokenProvider(BROWSER_CONFIG, http.fetch, {
     homeDirectory,
     launcher,
@@ -230,7 +230,7 @@ interface MonitorAuthenticationErrorCase {
   unauthorizedUrlPrefixes: readonly string[];
   serverErrorUrlPrefixes: readonly string[];
   run: (monitor: TopicMonitor) => Promise<void>;
-  /** Все запросы по порядку: путь дошёл до нужного catch и остановился на ошибке авторизации */
+  /** All requests in order: the path reached the right catch and stopped at the authorization error */
   expectedUrlPrefixes: readonly string[];
 }
 

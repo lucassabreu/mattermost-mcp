@@ -26,7 +26,7 @@ async function createTemporaryHome(): Promise<string> {
   return directory;
 }
 
-/** HOME во временной папке: оболочки не читают файлы настроек пользователя, node берётся из папки текущего Node */
+/** HOME in a temporary folder: shells do not read the user's settings files, node is taken from the current Node's folder */
 function shellEnvironment(homeDirectory: string): NodeJS.ProcessEnv {
   return { ...process.env, HOME: homeDirectory, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ''}` };
 }

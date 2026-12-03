@@ -1,7 +1,7 @@
 /**
- * Процесс сервера для многопроцессных тестов входа: настоящие часы, общая домашняя папка,
- * фейковые окно входа, установщик Chromium и HTTP.
- * Печатает ready, ждёт файл-барьер, вызывает интерактивный getMe и печатает итог одной строкой JSON.
+ * Server process for multi-process login tests: real clock, shared home folder,
+ * fake login window, Chromium installer and HTTP.
+ * Prints ready, waits for a barrier file, calls interactive getMe and prints the result as a single JSON line.
  */
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -126,5 +126,5 @@ try {
   resultLine = JSON.stringify({ result: LOGIN_WORKER_RESULTS.ERROR, code: getErrorCode(error) ?? UNKNOWN_ERROR_CODE });
   process.stderr.write(`login worker call failed: ${error instanceof Error ? error.message : String(error)}\n`);
 }
-/* Запись в трубу на macOS асинхронная, поэтому выход только после сброса строки итога */
+/* Writing to a pipe is asynchronous on macOS, so exit only after the result line is flushed */
 process.stdout.write(`${resultLine}${OUTPUT_LINE_SEPARATOR}`, () => process.exit(0));

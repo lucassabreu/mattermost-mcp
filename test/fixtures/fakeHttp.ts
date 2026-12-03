@@ -15,13 +15,13 @@ export interface FakeHttpRecord {
 export interface FakeHttpReply {
   readonly status: number;
   readonly statusText?: string;
-  /** Строка и Uint8Array отдаются как есть, остальное сериализуется в JSON */
+  /** A string and a Uint8Array are sent as is, anything else is serialized to JSON */
   readonly body?: unknown;
-  /** Поток тела вместо body, например с ошибкой посреди данных */
+  /** A body stream instead of body, for example one that fails mid-data */
   readonly bodyStream?: Readable;
 }
 
-/** Ответ выбирается по токену из заголовка Authorization и по записи запроса */
+/** The reply is chosen by the token from the Authorization header and by the request record */
 export type FakeHttpScenario = (token: string | undefined, record: FakeHttpRecord) => FakeHttpReply;
 
 const STATUS_TEXTS: Readonly<Record<number, string>> = {
@@ -80,7 +80,7 @@ export class FakeHttp {
   }
 }
 
-/** Сценарий по токену: известный токен получает свой ответ, остальные получают fallbackReply */
+/** Scenario by token: a known token gets its own reply, the rest get fallbackReply */
 export function createTokenScenario(
   repliesByToken: Readonly<Record<string, FakeHttpReply>>,
   fallbackReply: FakeHttpReply,

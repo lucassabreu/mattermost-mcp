@@ -25,7 +25,7 @@ export type FakeBrowserLoginStep =
   | { kind: 'error'; error: Error }
   | { kind: 'deferred' };
 
-/** Управляемый вход: шаги по номеру вызова, последний шаг повторяется */
+/** Controlled login: steps by call number, the last step repeats */
 export class FakeBrowserLogin {
   readonly requests: BrowserLoginRequest[] = [];
   readonly pendingResults: Array<Deferred<string>> = [];
@@ -86,13 +86,13 @@ export type FakeInstallationStep =
   | { kind: 'sleep'; milliseconds: number };
 
 export interface FakeBrowserInstallerOptions {
-  /** Шаги по номеру вызова, последний шаг повторяется */
+  /** Steps by call number, the last step repeats */
   steps?: FakeInstallationStep[];
-  /** Успешная установка переключает фейковый запуск в installed */
+  /** A successful installation switches the fake launch to installed */
   launcher?: FakeLoginBrowserLauncher;
   markInstalledOnSuccess?: boolean;
   progress?: BrowserInstallationProgress;
-  /** Отмена сразу отклоняет установку, как настоящий установщик после завершения процесса */
+  /** Cancellation immediately rejects the installation, like the real installer after the process ends */
   rejectOnAbort?: boolean;
   clock?: FakeClock;
   events?: string[];
@@ -119,7 +119,7 @@ export class FakeBrowserInstaller {
     return this.requests.length;
   }
 
-  /** Сигналы установок в порядке вызовов */
+  /** Installation signals in call order */
   get signals(): AbortSignal[] {
     return this.requests.map((request) => request.cancellationSignal);
   }

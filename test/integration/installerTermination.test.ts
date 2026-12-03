@@ -35,7 +35,7 @@ interface HangingInstallation {
   temporaryRootDirectory: string;
   processIdPath: string;
   abortController: AbortController;
-  /** Разрешается, когда фейковый CLI записал PID и строку прогресса */
+  /** Resolves when the fake CLI has written its PID and a progress line */
   progressReceived: Promise<void>;
   installation: Promise<void>;
 }
@@ -72,7 +72,7 @@ async function startHangingInstallation(installationTimeoutMilliseconds: number)
     cancellationSignal: abortController.signal,
     onProgress: () => resolveProgressReceived(),
   });
-  /* Отказ проверяется позже в assertInstallerStopped, а здесь не должен стать необработанным */
+  /* The rejection is checked later in assertInstallerStopped, and here it must not become unhandled */
   installation.catch(() => undefined);
   return { temporaryRootDirectory, processIdPath, abortController, progressReceived, installation };
 }
@@ -83,7 +83,7 @@ async function assertInstallerStopped(hanging: HangingInstallation, expectedDesc
     assert.ok(error.message.includes(expectedDescription), error.message);
     return true;
   });
-  /* Файл с PID фейковый CLI пишет первым делом, до строки прогресса */
+  /* The fake CLI writes the PID file first thing, before the progress line */
   const processId = Number(readFileSync(hanging.processIdPath, TEXT_FILE_ENCODING));
   assert.ok(Number.isInteger(processId) && processId > 0, String(processId));
   assert.throws(() => process.kill(processId, SIGNAL_ONLY_PROBE), { code: FILE_SYSTEM_ERROR_CODES.NO_SUCH_PROCESS });

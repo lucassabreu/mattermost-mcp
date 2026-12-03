@@ -737,7 +737,7 @@ test('L19: renew removes its temporary file when rename fails', { timeout: FAKE_
         return;
       }
       renewTemporaryFilesBeforeRename = await listRenewTemporaryFiles(context.paths.stateDirectory);
-      /* Папка на месте login.lock ломает rename уже после создания временного файла */
+      /* A folder in place of login.lock breaks rename after the temporary file is already created */
       await unlink(context.paths.loginLockPath);
       await mkdir(context.paths.loginLockPath);
     },
@@ -854,7 +854,7 @@ test('L21: renewal racing with a stale break loses to the breaker', { timeout: F
     raceHook: async (stage) => {
       if (stage === 'before-break-verification') {
         renewal = heldLock.renew();
-        /* Снимающий продолжает только когда renew() уже стоит на паузе у занятой вспомогательной блокировки */
+        /* The releaser continues only when renew() is already paused at the busy helper lock */
         await context.clock.waitForPendingSleeps(1);
       }
     },

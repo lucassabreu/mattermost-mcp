@@ -1,27 +1,27 @@
 #!/usr/bin/env node
 /**
- * Проверка поставки: пакет собирается, пакуется, ставится в пустой каталог как чужой
- * пользователь и отвечает на tools/list.
+ * Delivery check: the package is built, packed, installed into an empty directory as an outsider
+ * user, and answers tools/list.
  *
- * Почему именно так. Опубликованный пакет ломается не на сборке, а на стыках: забытый
- * файл в `files`, лишний файл в тарболе, потерянный shebang, бинарь без права на
- * исполнение, инструмент, который есть в коде, но не отдаётся сервером. Локальный
- * `npm test` эти стыки не видит, он работает с исходниками и с node_modules
- * разработчика. Поэтому проверка идёт через реальный тарбол и отдельный каталог установки.
+ * Why it works this way. A published package breaks not at the build but at the seams: a forgotten
+ * file in `files`, an extra file in the tarball, a lost shebang, a binary without execute
+ * permission, a tool that exists in the code but is not served by the server. A local
+ * `npm test` does not see these seams, it works with the sources and the developer's
+ * node_modules. So the check goes through a real tarball and a separate install directory.
  *
- * Сервер поднимается в браузерном режиме: без MATTERMOST_TOKEN, с адресом на закрытый
- * порт loopback и с HOME во временной папке. Окно входа не открывается и сеть не нужна,
- * потому что вход поднимается лениво, на первом вызове инструмента, а проверка вызывает
- * только initialize и tools/list. Отсутствие папки ~/.config/mattermost-mcp во временном
- * HOME после остановки подтверждает, что старт сервера ничего не пишет на диск.
+ * The server starts in browser mode: without MATTERMOST_TOKEN, with an address on a closed
+ * loopback port, and with HOME in a temporary folder. The login window does not open and no network is needed,
+ * because login starts lazily, on the first tool call, and the check calls
+ * only initialize and tools/list. The absence of ~/.config/mattermost-mcp in the temporary
+ * HOME after shutdown confirms that starting the server writes nothing to disk.
  *
- * Эталон списка инструментов это массив tools из build/tools/index.js установленного
- * пакета. Расхождение между эталоном и живым ответом tools/list означает, что
- * инструмент объявлен, но не отдаётся сервером (или наоборот), и это провал с кодом 1.
+ * The reference tool list is the tools array from build/tools/index.js of the installed
+ * package. A mismatch between the reference and the live tools/list response means that a
+ * tool is declared but not served by the server (or vice versa), and this fails with code 1.
  *
- * SDK 0.7.0 не отдаёт наружу дочерний процесс транспорта, а pid и сырой stdout проверке
- * нужны. Поэтому процесс берётся из приватного поля `_process` сразу после старта
- * транспорта. При обновлении SDK это место нужно пересмотреть первым.
+ * SDK 0.7.0 does not expose the transport's child process, but the check needs the pid and raw stdout.
+ * So the process is taken from the private field `_process` right after the transport
+ * starts. When the SDK is upgraded, this spot must be reviewed first.
  */
 import { execFileSync } from 'node:child_process';
 import { accessSync, constants, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
@@ -38,7 +38,7 @@ const SHUTDOWN_TIMEOUT_MILLISECONDS = 5_000;
 const TEMPORARY_DIRECTORY_PREFIX = 'mattermost-mcp-verify-';
 const TEXT_ENCODING = 'utf8';
 
-/* Закрытый порт на loopback: даже случайный запрос к API упадёт сразу, а не уйдёт в сеть */
+/* Closed loopback port: even a stray API request fails immediately instead of going to the network */
 const UNREACHABLE_MATTERMOST_URL = 'http://127.0.0.1:9/api/v4';
 const VERIFICATION_TEAM_ID = 'verify-package';
 const CLIENT_INFORMATION = { name: 'verify-package', version: '1.0.0' };
@@ -60,7 +60,7 @@ const EXIT_EVENT = 'exit';
 const FORCED_KILL_SIGNAL = 'SIGKILL';
 const SUSPICIOUS_STANDARD_ERROR_PATTERN = /error|fatal|failed|unauthori[sz]ed|ECONNREFUSED|ENOTFOUND|\[auth\]/i;
 
-/** Каталоги, созданные проверкой: удаляются в finally, даже если проверка упала */
+/** Directories created by the check: removed in finally, even if the check failed */
 const temporaryDirectories = [];
 
 function makeTemporaryDirectory(purpose) {
@@ -86,13 +86,13 @@ function preview(line) {
 }
 
 /**
- * Таймаут на шаг, завязанный на дочерний процесс: зависший сервер должен провалить
- * проверку, а не держать её бесконечно.
+ * Timeout for a step tied to a child process: a hung server must fail
+ * the check rather than hold it forever.
  */
 function withTimeout(promise, milliseconds, label) {
   let timer;
   const guard = new Promise((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`превышен таймаут ${milliseconds} мс: ${label}`)), milliseconds);
+    timer = setTimeout(() => reject(new Error(`timed out after ${milliseconds} ms: ${label}`)), milliseconds);
   });
   return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
 }
@@ -102,37 +102,37 @@ function readPackageName() {
   return packageJson.name;
 }
 
-/** Пакует проект и возвращает путь к тарболу и список файлов с правами из отчёта npm pack */
+/** Packs the project and returns the tarball path and the file list with modes from the npm pack report */
 function packTarball(packDirectory) {
   const rawOutput = run('npm', ['pack', '--json', '--pack-destination', packDirectory], { cwd: ROOT_DIRECTORY });
-  /* npm может дописать в stdout служебные строки, JSON начинается с первой скобки массива */
+  /* npm may append service lines to stdout, JSON starts at the first array bracket */
   const jsonStart = rawOutput.indexOf('[');
   if (jsonStart < 0) {
-    throw new Error(`npm pack не вернул JSON: ${rawOutput}`);
+    throw new Error(`npm pack did not return JSON: ${rawOutput}`);
   }
   const [report] = JSON.parse(rawOutput.slice(jsonStart));
   if (typeof report?.filename !== 'string' || !Array.isArray(report.files)) {
-    throw new Error('npm pack не сообщил имя тарбола или список файлов');
+    throw new Error('npm pack did not report the tarball name or file list');
   }
   return { tarball: join(packDirectory, report.filename), files: report.files };
 }
 
-/** Состав тарбола: только build, README.md, package.json и CHANGELOG.md, если он появился */
+/** Tarball contents: only build, README.md, package.json and CHANGELOG.md if it appeared */
 function findTarballProblems(files) {
   const problems = [];
   const unexpectedFiles = files
     .map((file) => file.path)
     .filter((path) => !path.startsWith(BUILD_DIRECTORY_PREFIX) && !ALLOWED_ROOT_FILES.has(path));
   if (unexpectedFiles.length > 0) {
-    problems.push(`лишние файлы в тарболе: ${unexpectedFiles.join(', ')}`);
+    problems.push(`unexpected files in the tarball: ${unexpectedFiles.join(', ')}`);
   }
 
   const binaryTargetPath = BINARY_TARGET_SEGMENTS.join('/');
   const binaryTarget = files.find((file) => file.path === binaryTargetPath);
   if (binaryTarget === undefined) {
-    problems.push(`в тарболе нет ${binaryTargetPath}`);
+    problems.push(`${binaryTargetPath} is missing from the tarball`);
   } else if ((binaryTarget.mode & EXECUTABLE_PERMISSION_BITS) === 0) {
-    problems.push(`${binaryTargetPath} в тарболе без права на исполнение (mode ${binaryTarget.mode.toString(8)})`);
+    problems.push(`${binaryTargetPath} in the tarball is not executable (mode ${binaryTarget.mode.toString(8)})`);
   }
   return problems;
 }
@@ -144,36 +144,36 @@ function installTarball(installDirectory, tarball) {
     env: {
       ...process.env,
       /*
-       * Сейчас у playwright нет install-скрипта, но Chromium весит сотни мегабайт, и
-       * проверке поставки он не нужен ни при каком будущем обновлении.
+       * Right now playwright has no install script, but Chromium weighs hundreds of megabytes, and
+       * the delivery check does not need it under any future update.
        */
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
     },
   });
 }
 
-/** Бинарь из node_modules/.bin: shebang и право на исполнение у файла, на который он указывает */
+/** Binary from node_modules/.bin: shebang and execute permission on the file it points to */
 function findBinaryProblems(binary) {
   if (!existsSync(binary)) {
-    return [`бинарь не появился после установки: ${binary}`];
+    return [`binary did not appear after installation: ${binary}`];
   }
   const problems = [];
   const binaryTarget = realpathSync(binary);
   const firstLine = readFileSync(binaryTarget, TEXT_ENCODING).split(LINE_SEPARATOR, 1)[0];
   if (firstLine !== EXPECTED_SHEBANG) {
-    problems.push(`первая строка ${binaryTarget} не shebang: ${preview(firstLine)}`);
+    problems.push(`first line of ${binaryTarget} is not a shebang: ${preview(firstLine)}`);
   }
   try {
     accessSync(binaryTarget, constants.X_OK);
   } catch {
-    problems.push(`у ${binaryTarget} нет права на исполнение`);
+    problems.push(`${binaryTarget} is not executable`);
   }
   return problems;
 }
 
 /**
- * Каждая завершённая строка stdout обязана быть JSON-RPC сообщением, а хвоста без
- * перевода строки быть не должно: любой console.log в stdout ломает протокол у клиента.
+ * Every completed stdout line must be a JSON-RPC message, and there must be no tail without a
+ * newline: any console.log to stdout breaks the protocol on the client side.
  */
 function findStandardOutputProblems(standardOutputText) {
   const lines = standardOutputText.split(LINE_SEPARATOR);
@@ -187,11 +187,11 @@ function findStandardOutputProblems(standardOutputText) {
       message = undefined;
     }
     if (message?.jsonrpc !== JSON_RPC_VERSION) {
-      problems.push(`не JSON-RPC строка: ${preview(line)}`);
+      problems.push(`not a JSON-RPC line: ${preview(line)}`);
     }
   }
   if (trailingText !== '') {
-    problems.push(`хвост без перевода строки: ${preview(trailingText)}`);
+    problems.push(`trailing text without a newline: ${preview(trailingText)}`);
   }
   return problems;
 }
@@ -209,7 +209,7 @@ async function listToolsFromInstalledBinary(binary, installDirectory, homeDirect
     cwd: installDirectory,
     env: {
       ...getDefaultEnvironment(),
-      /* Подменённый дом: ни профиль, ни токен, ни Chromium пользователя проверка не трогает */
+      /* Substituted home: the check touches neither the user's profile, nor token, nor Chromium */
       HOME: homeDirectory,
       MATTERMOST_URL: UNREACHABLE_MATTERMOST_URL,
       MATTERMOST_TEAM_ID: VERIFICATION_TEAM_ID,
@@ -225,7 +225,7 @@ async function listToolsFromInstalledBinary(binary, installDirectory, homeDirect
   transport.start = async () => {
     await startTransport();
     childProcess = transport._process;
-    /* Слушатель ставится до первого запроса клиента, поэтому ответ на initialize тоже попадает сюда */
+    /* The listener is attached before the client's first request, so the initialize response is captured here too */
     childProcess.stdout.on(DATA_EVENT, (chunk) => standardOutputChunks.push(chunk));
     childProcess.stderr.on(DATA_EVENT, (chunk) => standardErrorChunks.push(chunk));
   };
@@ -233,18 +233,18 @@ async function listToolsFromInstalledBinary(binary, installDirectory, homeDirect
   const client = new Client(CLIENT_INFORMATION, { capabilities: {} });
   let toolNames;
   try {
-    await withTimeout(client.connect(transport), STARTUP_TIMEOUT_MILLISECONDS, 'подключение к серверу');
-    const listed = await withTimeout(client.listTools(), STARTUP_TIMEOUT_MILLISECONDS, 'запрос tools/list');
+    await withTimeout(client.connect(transport), STARTUP_TIMEOUT_MILLISECONDS, 'connecting to the server');
+    const listed = await withTimeout(client.listTools(), STARTUP_TIMEOUT_MILLISECONDS, 'tools/list request');
     toolNames = listed.tools.map((tool) => tool.name);
   } finally {
-    /* close в SDK 0.7.0 прерывает процесс через AbortSignal, то есть шлёт SIGTERM своему дочернему процессу */
+    /* close in SDK 0.7.0 aborts the process via AbortSignal, i.e. sends SIGTERM to its child process */
     await client.close();
     if (childProcess !== null) {
       try {
-        /* Событие exit, а не проба PID: номер завершённого процесса может уже достаться чужому */
-        await withTimeout(waitForExit(childProcess), SHUTDOWN_TIMEOUT_MILLISECONDS, 'остановка сервера после close');
+        /* The exit event, not a PID probe: the number of a finished process may already belong to someone else */
+        await withTimeout(waitForExit(childProcess), SHUTDOWN_TIMEOUT_MILLISECONDS, 'server shutdown after close');
       } catch (error) {
-        /* Мусор в системе хуже упавшей проверки: зависший дочерний процесс добивается, и проверка падает */
+        /* Leftover garbage in the system is worse than a failed check: a hung child process is killed, and the check fails */
         childProcess.kill(FORCED_KILL_SIGNAL);
         throw error;
       }
@@ -263,17 +263,17 @@ function reportResult(problems) {
   log('');
   if (problems.length > 0) {
     for (const problem of problems) {
-      log(`ПРОБЛЕМА: ${problem}`);
+      log(`PROBLEM: ${problem}`);
     }
-    log('ПРОВЕРКА ПОСТАВКИ ПРОВАЛЕНА');
+    log('PACKAGE VERIFICATION FAILED');
     process.exitCode = 1;
     return;
   }
-  log('ПРОВЕРКА ПОСТАВКИ ПРОЙДЕНА');
+  log('PACKAGE VERIFICATION PASSED');
 }
 
 async function main() {
-  log('сборка пакета');
+  log('packing the package');
   run('npm', ['run', 'build'], { cwd: ROOT_DIRECTORY });
 
   const packDirectory = makeTemporaryDirectory('pack');
@@ -281,28 +281,28 @@ async function main() {
   const homeDirectory = makeTemporaryDirectory('home');
 
   const { tarball, files } = packTarball(packDirectory);
-  log(`тарбол: ${tarball}, файлов: ${files.length}`);
+  log(`tarball: ${tarball}, files: ${files.length}`);
   const problems = findTarballProblems(files);
 
-  log('чистая установка тарбола');
+  log('clean install of the tarball');
   installTarball(installDirectory, tarball);
   const installedPackageDirectory = join(installDirectory, 'node_modules', ...readPackageName().split('/'));
   const binary = join(installDirectory, 'node_modules', '.bin', BINARY_NAME);
   const binaryProblems = findBinaryProblems(binary);
   if (binaryProblems.length > 0) {
-    /* Без shebang или права на исполнение запуск упадёт с ENOEXEC и спрячет настоящую причину */
+    /* Without a shebang or execute permission the launch fails with ENOEXEC and hides the real cause */
     reportResult([...problems, ...binaryProblems]);
     return;
   }
 
-  log('запуск установленного бинаря по stdio и запрос tools/list');
+  log('starting the installed binary over stdio and requesting tools/list');
   const { toolNames, processId, standardOutputText, standardErrorText } = await listToolsFromInstalledBinary(
     binary,
     installDirectory,
     homeDirectory,
   );
 
-  /* Эталон берётся из установленного пакета, а не из исходников: сверяем то, что реально уехало к пользователю */
+  /* The reference comes from the installed package, not from the sources: we compare what actually shipped to the user */
   const toolsModuleUrl = pathToFileURL(join(installedPackageDirectory, ...TOOLS_MODULE_SEGMENTS)).href;
   const { tools } = await import(toolsModuleUrl);
   const expected = new Set(tools.map((tool) => tool.name));
@@ -310,37 +310,37 @@ async function main() {
   const missing = [...expected].filter((name) => !actual.has(name));
   const extra = [...actual].filter((name) => !expected.has(name));
   if (missing.length > 0) {
-    problems.push(`нет в tools/list, но есть в build/tools/index.js: ${missing.join(', ')}`);
+    problems.push(`missing from tools/list but present in build/tools/index.js: ${missing.join(', ')}`);
   }
   if (extra.length > 0) {
-    problems.push(`есть в tools/list, но нет в build/tools/index.js: ${extra.join(', ')}`);
+    problems.push(`present in tools/list but missing from build/tools/index.js: ${extra.join(', ')}`);
   }
   if (toolNames.length !== actual.size) {
-    problems.push(`в tools/list есть повторяющиеся имена: ${toolNames.join(', ')}`);
+    problems.push(`duplicate names in tools/list: ${toolNames.join(', ')}`);
   }
 
-  problems.push(...findStandardOutputProblems(standardOutputText).map((problem) => `stdout сервера: ${problem}`));
+  problems.push(...findStandardOutputProblems(standardOutputText).map((problem) => `server stdout: ${problem}`));
 
   const standardErrorLines = standardErrorText.split(LINE_SEPARATOR).filter((line) => line.trim().length > 0);
   if (!standardErrorLines.some((line) => line.startsWith(EXPECTED_AUTHENTICATION_MODE_LINE))) {
-    problems.push(`сервер стартовал не в браузерном режиме: в stderr нет строки "${EXPECTED_AUTHENTICATION_MODE_LINE}"`);
+    problems.push(`server did not start in browser mode: stderr has no line "${EXPECTED_AUTHENTICATION_MODE_LINE}"`);
   }
-  /* Старт без токена обязан пройти молча по части ошибок: сеть и вход тут не поднимаются */
+  /* A start without a token must pass quietly as far as errors go: network and login are not brought up here */
   for (const line of standardErrorLines.filter((line) => SUSPICIOUS_STANDARD_ERROR_PATTERN.test(line))) {
-    problems.push(`подозрительная строка stderr сервера: ${preview(line)}`);
+    problems.push(`suspicious server stderr line: ${preview(line)}`);
   }
 
   const stateDirectory = join(homeDirectory, ...STATE_DIRECTORY_SEGMENTS);
   if (existsSync(stateDirectory)) {
-    problems.push(`сервер создал папку состояния без вызова инструментов: ${stateDirectory}`);
+    problems.push(`server created the state directory without any tool call: ${stateDirectory}`);
   }
 
   log('');
-  log(`инструментов в ответе: ${actual.size}, ожидалось: ${expected.size}`);
-  log(`ответившие инструменты: ${[...actual].join(', ')}`);
-  log(`строк в stdout сервера: ${standardOutputText.split(LINE_SEPARATOR).length - 1}`);
-  log(`stderr сервера:${LINE_SEPARATOR}${standardErrorLines.map((line) => `  ${line}`).join(LINE_SEPARATOR)}`);
-  log(`процесс сервера ${processId} завершён`);
+  log(`tools in response: ${actual.size}, expected: ${expected.size}`);
+  log(`tools returned: ${[...actual].join(', ')}`);
+  log(`server stdout lines: ${standardOutputText.split(LINE_SEPARATOR).length - 1}`);
+  log(`server stderr:${LINE_SEPARATOR}${standardErrorLines.map((line) => `  ${line}`).join(LINE_SEPARATOR)}`);
+  log(`server process ${processId} exited`);
 
   reportResult(problems);
 }
@@ -348,7 +348,7 @@ async function main() {
 try {
   await main();
 } catch (error) {
-  process.stderr.write(`проверка поставки упала: ${error instanceof Error ? error.stack : String(error)}${LINE_SEPARATOR}`);
+  process.stderr.write(`package verification crashed: ${error instanceof Error ? error.stack : String(error)}${LINE_SEPARATOR}`);
   process.exitCode = 1;
 } finally {
   for (const directory of temporaryDirectories) {

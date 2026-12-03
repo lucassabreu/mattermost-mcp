@@ -39,7 +39,7 @@ import { FAKE_CLOCK_TEST_TIMEOUT_MILLISECONDS, PERMISSION_BITS_MASK } from '../f
 import { removeDirectories } from '../fixtures/runProcess.js';
 
 const START_MILLISECONDS = 1_000_000_000_000;
-/* Установщик создаёт папку сборок сам, поэтому она лежит во временной папке теста */
+/* The installer creates the builds folder itself, so it lives in the test's temporary folder */
 const BROWSERS_ROOT_DIRECTORY = mkdtempSync(join(tmpdir(), 'mattermost-mcp-installer-browsers-'));
 const BROWSERS_DIRECTORY = join(BROWSERS_ROOT_DIRECTORY, 'state', 'browsers');
 const FAKE_CLI_PATH = '/fake/node_modules/playwright-core/cli.js';
@@ -47,11 +47,11 @@ const FAKE_NODE_EXECUTABLE_PATH = '/fake/bin/node';
 const LOCKED_DIRECTORY_MODE = 0o500;
 const PROGRESS_BAR_WIDTH = 80;
 const MANUAL_COMMAND = buildChromiumInstallCommand(BROWSERS_DIRECTORY);
-/* Строки logPolitely из downloadBrowserWithProgressBar в Playwright 1.63.0 */
+/* logPolitely lines from downloadBrowserWithProgressBar in Playwright 1.63.0 */
 const CHROMIUM_DOWNLOAD_START_LINE =
   'Downloading Chrome for Testing 153.0.8010.12 (playwright chromium v1243) from https://cdn.playwright.dev/builds/cft/153.0.8010.12/mac-arm64/chrome-mac-arm64.zip';
 const CHROMIUM_DOWNLOADED_LINE = `Chrome for Testing 153.0.8010.12 (playwright chromium v1243) downloaded to ${join(BROWSERS_DIRECTORY, 'chromium-1243')}`;
-/* Часть from Playwright печатает через colors.dim, при включённых цветах перед ней стоит ANSI-код */
+/* Playwright prints the from part through colors.dim, so with colors enabled an ANSI code precedes it */
 const FFMPEG_DOWNLOAD_START_LINE =
   'Downloading FFmpeg (playwright ffmpeg v1011)\u001b[2m from https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-mac-arm64.zip\u001b[22m';
 const FFMPEG_DOWNLOADED_LINE = `FFmpeg (playwright ffmpeg v1011) downloaded to ${join(BROWSERS_DIRECTORY, 'ffmpeg-1011')}`;
@@ -65,7 +65,7 @@ function buildProgressLine(percent: number, totalSizeDescription = '150.3 MiB'):
   return `|${'■'.repeat(filledWidth)}${' '.repeat(PROGRESS_BAR_WIDTH - filledWidth)}| ${String(percent).padStart(3)}% of ${totalSizeDescription}`;
 }
 
-/** Та же рамка, что у wrapInASCIIBox в Playwright */
+/** The same frame as wrapInASCIIBox in Playwright */
 function wrapInAsciiBox(lines: string[]): string[] {
   const padding = 1;
   const maximumLength = Math.max(...lines.map((line) => line.length));
@@ -97,9 +97,9 @@ async function createInstallerTestContext(
     processOptions?: FakeInstallationProcessOptions;
     onLaunch?: (launch: FakeInstallationLaunch) => void;
     temporaryRootDirectory?: string;
-    /** Вызывается после записи события прогресса и может бросить исключение */
+    /** Called after a progress event is recorded and may throw */
     onProgress?: (progress: BrowserInstallationProgress) => void;
-    /** Журнал записывает сообщение и бросает исключение, если условие выполнено */
+    /** The log records the message and throws if the condition is met */
     loggerThrowsFor?: (message: string) => boolean;
     environment?: NodeJS.ProcessEnv;
   } = {},
@@ -159,14 +159,14 @@ async function captureInstallationError(promise: Promise<void>): Promise<Matterm
   throw new Error('installation was expected to fail');
 }
 
-/** Системная ошибка Node с одной строкой стека и свойствами, как у ошибок сети */
+/** Node system error with a one-line stack and properties like network errors */
 function createSystemError(message: string, stackFrame: string, properties: Record<string, string | number>): Error {
   const error = Object.assign(new Error(message), properties);
   error.stack = `Error: ${message}\n    at ${stackFrame}`;
   return error;
 }
 
-/** Так ошибку печатает console.error во внуке установщика */
+/** This is how console.error prints the error in the installer's grandchild */
 function inspectErrorAsConsole(error: Error): string {
   return `${inspect(error)}\n`;
 }
@@ -496,7 +496,7 @@ test('R9: proxy credentials are redacted in the error text and in the log', { ti
   assert.equal(redactUrlCredentials('proxy http://user:pa/ss@proxy:3128 failed'), 'proxy http://***@proxy:3128 failed');
   assert.equal(redactUrlCredentials('proxy http://user:pa#ss@proxy:3128 failed'), 'proxy http://***@proxy:3128 failed');
   assert.equal(redactUrlCredentials("proxy: 'socks5://u:p@h:1080'"), "proxy: 'socks5://***@h:1080'");
-  /* Жадная замена скрывает и часть адреса без userinfo, если в слове дальше есть @: лишнее скрытие безопаснее утечки */
+  /* Greedy replacement also hides part of an address without userinfo if an @ appears later in the word: over-hiding is safer than a leak */
   assert.equal(
     redactUrlCredentials('from https://cdn.playwright.dev/builds/@scope/chrome.zip?user=a@b'),
     'from https://***@b',
@@ -562,7 +562,7 @@ test('R22: failures to prepare the installer directories end with the manual com
 
   const temporaryRootUnderFile = join(blockingFile, 'tmp');
   const preparationFailure = await createInstallerTestContext({ temporaryRootDirectory: temporaryRootUnderFile });
-  /* rm с force на пути внутри файла бросает ENOTDIR, а сам путь удалится вместе с blockingRoot */
+  /* rm with force on a path inside a file throws ENOTDIR, and the path itself is removed together with blockingRoot */
   temporaryDirectories.splice(temporaryDirectories.indexOf(temporaryRootUnderFile), 1);
   const preparationError = await captureInstallationError(preparationFailure.start().promise);
   assert.equal(
@@ -828,7 +828,7 @@ test('R18: a leftover installation directory that cannot be removed is logged an
     assert.ok(installerTemporaryDirectory.startsWith(join(temporaryRootDirectory, 'installation-')));
     assert.notEqual(installerTemporaryDirectory, join(temporaryRootDirectory, leftoverName));
     assert.ok(context.messages.includes('Chromium installation finished in 0 s'));
-    /* Под root права папки не мешают удалению, тогда остатка и записи в журнале нет */
+    /* As root, folder permissions do not prevent deletion, so there is no leftover and no log entry */
     const removalDenied = process.getuid?.() !== 0;
     assert.equal(existsSync(lockedDirectory), removalDenied);
     assert.equal(

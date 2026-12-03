@@ -34,7 +34,7 @@ if (heldLock === undefined) {
 
 installProcessShutdownHandlers(() => {});
 
-/* Обработчик регистрируется позже обработчика блокировки, как обработчик Playwright при запуске браузера */
+/* The handler is registered after the lock handler, like Playwright's handler when it launches the browser */
 process.on(PROCESS_EXIT_EVENT, () => {
   writeFileSync(markerPath, 'later exit handler ran');
 });
@@ -52,7 +52,7 @@ process.stdout.write(`${FIXTURE_OUTPUT_LINES.READY}${OUTPUT_LINE_SEPARATOR}`, ()
     );
     process.exit(0);
   } else if (mode === EXIT_HANDLER_FIXTURE_MODES.FIFO_BREAK) {
-    /* Без O_NONBLOCK чтение FIFO в синхронном обработчике exit ждало бы писателя вечно */
+    /* Without O_NONBLOCK, reading the FIFO in a synchronous exit handler would wait for a writer forever */
     execFileSync(MAKE_FIFO_COMMAND, [paths.loginLockBreakPath]);
     process.exit(0);
   } else {
