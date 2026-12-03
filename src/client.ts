@@ -80,6 +80,15 @@ export class MattermostRequestError extends Error {
   }
 }
 
+export const READ_ONLY_REQUEST_MESSAGE = 'Refused: the Mattermost MCP server is running in read-only mode';
+
+/** Запрос на изменение в режиме только чтения: последний рубеж, если проверка инструмента пропущена */
+export class MattermostReadOnlyError extends Error {
+  constructor(action: string) {
+    super(`${action}: ${READ_ONLY_REQUEST_MESSAGE}`);
+  }
+}
+
 export class MattermostClient {
   private readonly config: Config;
   private readonly tokenProvider: TokenProvider;
@@ -142,6 +151,9 @@ export class MattermostClient {
 
   /** Ровно один повтор после 401: провайдер получает отвергнутый токен, в статическом режиме повтора нет */
   private async authorizedSend(options: MattermostRequestOptions): Promise<HttpResponse> {
+    if (this.readOnly && options.method !== HTTP_GET_METHOD) {
+      throw new MattermostReadOnlyError(options.failureMessage);
+    }
     const token = await this.tokenProvider.getToken(this.callContext);
     this.throwIfCallCancelled(options);
     let response = await this.send(options, token);

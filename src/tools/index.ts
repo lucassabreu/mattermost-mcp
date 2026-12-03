@@ -56,6 +56,24 @@ export const tools: Tool[] = [
   runMonitoringTool
 ];
 
+/** Tools that change Mattermost: hidden and refused in read-only mode */
+export const WRITE_TOOL_NAMES: readonly string[] = [
+  postMessageTool.name,
+  replyToThreadTool.name,
+  addReactionTool.name,
+  editPostTool.name,
+  runMonitoringTool.name,
+];
+
+export function createReadOnlyToolMessage(toolName: string): string {
+  return `Tool ${toolName} is disabled: the Mattermost MCP server is running in read-only mode`;
+}
+
+/** Tool list for tools/list: in read-only mode write tools are left out */
+export function getTools(readOnly: boolean): Tool[] {
+  return readOnly ? tools.filter((tool) => !WRITE_TOOL_NAMES.includes(tool.name)) : tools;
+}
+
 // Export the setTopicMonitorInstance function
 export { setTopicMonitorInstance };
 
@@ -99,6 +117,21 @@ export async function executeTool(
     };
   }
   
+  /* Скрытый из списка инструмент всё равно можно вызвать по имени, поэтому проверка здесь */
+  if (client.readOnly && WRITE_TOOL_NAMES.includes(toolName)) {
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            error: createReadOnlyToolMessage(toolName),
+          }),
+        },
+      ],
+      isError: true,
+    };
+  }
+
   try {
     return await handler(client.withCallContext(callContext), args);
   } catch (error) {
