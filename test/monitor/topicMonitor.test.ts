@@ -219,11 +219,10 @@ test('M5: monitor start in a browser session without a token file and without us
 
 const CHANNELS_URL_PREFIX = `${MATTERMOST_URL}/teams/${TEAM_ID}/channels`;
 const CHANNEL_POSTS_URL_PREFIX = `${MATTERMOST_URL}/channels/${MONITORED_CHANNEL_ID}/posts`;
-const USERS_URL_PREFIX = `${MATTERMOST_URL}/users?`;
+const DIRECT_CHANNEL_URL = `${MATTERMOST_URL}/channels/direct`;
 const CREATE_POST_URL = `${MATTERMOST_URL}/posts`;
 const MONITORED_POST_ID = 'post-1';
 const POST_AUTHOR_ID = 'user-9';
-const POST_AUTHOR_PROFILE_URL = `${MATTERMOST_URL}/users/${POST_AUTHOR_ID}`;
 
 interface MonitorAuthenticationErrorCase {
   description: string;
@@ -320,52 +319,63 @@ test('M6: monitor runs and notification channel lookup rethrow authentication er
       expectedUrlPrefixes: [CHANNELS_URL_PREFIX, CHANNEL_POSTS_URL_PREFIX, CREATE_POST_URL],
     },
     {
-      description: 'notification channel lookup while listing channels',
-      monitoringConfig: withoutNotificationChannel,
-      unauthorizedUrlPrefixes: [CHANNELS_URL_PREFIX],
-      serverErrorUrlPrefixes: [],
-      run: (monitor) => monitor.start(),
-      expectedUrlPrefixes: [CHANNELS_URL_PREFIX],
-    },
-    {
-      description: 'notification channel lookup while creating the direct message channel',
+      description: 'notification channel lookup while reading the current user',
       monitoringConfig: withoutNotificationChannel,
       unauthorizedUrlPrefixes: [CURRENT_USER_URL],
       serverErrorUrlPrefixes: [],
       run: (monitor) => monitor.start(),
-      expectedUrlPrefixes: [CHANNELS_URL_PREFIX, CURRENT_USER_URL],
+      expectedUrlPrefixes: [CURRENT_USER_URL],
+    },
+    {
+      description: 'notification channel lookup while creating the direct message channel',
+      monitoringConfig: withoutNotificationChannel,
+      unauthorizedUrlPrefixes: [DIRECT_CHANNEL_URL],
+      serverErrorUrlPrefixes: [],
+      run: (monitor) => monitor.start(),
+      expectedUrlPrefixes: [CURRENT_USER_URL, DIRECT_CHANNEL_URL],
     },
   ]);
 });
 
-test('M7: current user lookup rethrows an authentication error from each fallback step without masking by the other', async (t) => {
+test('M7: current user lookup rethrows an authentication error from /users/me', async (t) => {
   t.mock.method(console, 'error', () => undefined);
   const withoutUserId: MonitoringConfig = { ...MONITORING_CONFIG, userId: '' };
 
   await assertMonitorRethrowsAuthenticationErrors([
     {
-      description: 'getUsers fails with an authentication error while the channel fallback works',
+      description: 'getMe fails with an authentication error',
       monitoringConfig: withoutUserId,
-      unauthorizedUrlPrefixes: [USERS_URL_PREFIX],
+      unauthorizedUrlPrefixes: [CURRENT_USER_URL],
       serverErrorUrlPrefixes: [],
       run: (monitor) => monitor.start(),
-      expectedUrlPrefixes: [USERS_URL_PREFIX],
-    },
-    {
-      description: 'getUsers answers 500 and getChannels fails with an authentication error',
-      monitoringConfig: withoutUserId,
-      unauthorizedUrlPrefixes: [CHANNELS_URL_PREFIX],
-      serverErrorUrlPrefixes: [USERS_URL_PREFIX],
-      run: (monitor) => monitor.start(),
-      expectedUrlPrefixes: [USERS_URL_PREFIX, CHANNELS_URL_PREFIX],
-    },
-    {
-      description: 'getUsers answers 500 and the post author profile fails with an authentication error',
-      monitoringConfig: withoutUserId,
-      unauthorizedUrlPrefixes: [POST_AUTHOR_PROFILE_URL],
-      serverErrorUrlPrefixes: [USERS_URL_PREFIX],
-      run: (monitor) => monitor.start(),
-      expectedUrlPrefixes: [USERS_URL_PREFIX, CHANNELS_URL_PREFIX, CHANNEL_POSTS_URL_PREFIX, POST_AUTHOR_PROFILE_URL],
+      expectedUrlPrefixes: [CURRENT_USER_URL],
     },
   ]);
+});
+
+test('M8: monitor start fails closed: no guessed user and no public-channel fallback when user or DM lookup fails', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const cases = [
+    { description: 'getMe answers 500', serverErrorUrlPrefixes: [CURRENT_USER_URL], expectedUrls: [CURRENT_USER_URL] },
+    {
+      description: 'direct channel creation answers 500',
+      serverErrorUrlPrefixes: [DIRECT_CHANNEL_URL],
+      expectedUrls: [CURRENT_USER_URL, CURRENT_USER_URL, DIRECT_CHANNEL_URL],
+    },
+  ];
+
+  for (const { description, serverErrorUrlPrefixes, expectedUrls } of cases) {
+    const http = new FakeHttp(createAuthenticationErrorScenario([], serverErrorUrlPrefixes));
+    const client = new MattermostClient({
+      config: { ...BROWSER_CONFIG, token: STATIC_TOKEN },
+      tokenProvider: new RecordingTokenProvider(AUTHENTICATION_MODES.STATIC, STATIC_TOKEN),
+      fetchImplementation: http.fetch,
+    });
+    const monitor = new TopicMonitor(client, { ...MONITORING_CONFIG, userId: '', notificationChannelId: '' });
+
+    await assert.rejects(monitor.start(), description);
+    assert.equal(monitor.isRunning(), false, description);
+    assert.deepEqual(http.records.map((record) => record.url), expectedUrls, description);
+    assert.equal(http.records.some((record) => record.url === CREATE_POST_URL), false, description);
+  }
 });

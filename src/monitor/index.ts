@@ -2,7 +2,7 @@ import { MattermostClient } from '../client.js';
 import { MonitoringConfig } from '../config.js';
 import { MattermostAuthenticationError, createStderrAuthenticationLogger } from '../authentication/runtime.js';
 import { BACKGROUND_CALL_CONTEXT } from '../authentication/session.js';
-import { Channel, Post, User, UserProfile } from '../types.js';
+import { Post } from '../types.js';
 import { findRelevantPosts, createNotificationMessage } from './analyzer.js';
 import { Scheduler } from './scheduler.js';
 
@@ -52,196 +52,28 @@ export class TopicMonitor {
   }
 
   /**
-   * Fetches the current user's information
+   * Fetches the signed-in user. There is no guessing fallback: notifications quote message text,
+   * so sending them to the wrong person would leak it
    */
   private async fetchCurrentUser(): Promise<void> {
-    try {
-      // Try to get the user ID from the response
-      try {
-        // Get the first page of users
-        const response = await this.client.getUsers(100, 0);
-        
-        // If response is an array (not the expected UsersResponse format)
-        if (Array.isArray(response)) {
-          // Find a non-bot user (preferably sysadmin)
-          for (const user of response) {
-            if (user.username === 'sysadmin') {
-              this.currentUserId = user.id;
-              this.currentUsername = user.username;
-              console.error(`Found sysadmin user: ${user.username} (${user.id})`);
-              return;
-            }
-          }
-          
-          // If sysadmin not found, use any non-bot user
-          for (const user of response) {
-            if (!user.is_bot) {
-              this.currentUserId = user.id;
-              this.currentUsername = user.username;
-              console.error(`Found user: ${user.username} (${user.id})`);
-              return;
-            }
-          }
-          
-          // If no non-bot user found, use any user
-          if (response.length > 0) {
-            this.currentUserId = response[0].id;
-            this.currentUsername = response[0].username;
-            console.error(`Using first available user: ${response[0].username} (${response[0].id})`);
-            return;
-          }
-        } else if (response && response.users && Array.isArray(response.users)) {
-          // Standard format
-          for (const user of response.users) {
-            if (user.username === 'sysadmin') {
-              this.currentUserId = user.id;
-              this.currentUsername = user.username;
-              console.error(`Found sysadmin user: ${user.username} (${user.id})`);
-              return;
-            }
-          }
-          
-          for (const user of response.users) {
-            if (!user.is_bot) {
-              this.currentUserId = user.id;
-              this.currentUsername = user.username;
-              console.error(`Found user: ${user.username} (${user.id})`);
-              return;
-            }
-          }
-        } else {
-          console.error('Response format unexpected:', response);
-        }
-      } catch (innerError) {
-        if (innerError instanceof MattermostAuthenticationError) {
-          throw innerError;
-        }
-        console.error('Error getting users:', innerError);
-      }
-      
-      // Fallback: Use the town-square channel's first post author
-      try {
-        // Get the town-square channel
-        const channelsResponse = await this.client.getChannels(100, 0);
-        let townSquareId = null;
-        
-        if (channelsResponse && channelsResponse.channels && Array.isArray(channelsResponse.channels)) {
-          for (const channel of channelsResponse.channels) {
-            if (channel.name === 'town-square') {
-              townSquareId = channel.id;
-              break;
-            }
-          }
-        }
-        
-        if (townSquareId) {
-          // Get posts from town-square
-          const postsResponse = await this.client.getPostsForChannel(townSquareId, 1, 0);
-          
-          if (postsResponse && postsResponse.posts) {
-            // Get the first post's user ID
-            const posts = Object.values(postsResponse.posts);
-            if (posts.length > 0) {
-              this.currentUserId = posts[0].user_id;
-              
-              // Get the username for this user ID
-              try {
-                const userProfile = await this.client.getUserProfile(this.currentUserId);
-                this.currentUsername = userProfile.username;
-                console.error(`Found username for post author: ${this.currentUsername}`);
-              } catch (profileError) {
-                if (profileError instanceof MattermostAuthenticationError) {
-                  throw profileError;
-                }
-                console.error('Error getting user profile:', profileError);
-                this.currentUsername = 'user';
-              }
-              
-              console.error(`Using fallback user ID from post: ${this.currentUserId}`);
-              return;
-            }
-          }
-        }
-      } catch (innerError) {
-        if (innerError instanceof MattermostAuthenticationError) {
-          throw innerError;
-        }
-        console.error('Error using fallback method:', innerError);
-      }
-      
-      // Final fallback: Use hardcoded values
-      this.currentUserId = "system";
-      this.currentUsername = "system";
-      console.error(`Using hardcoded user ID: ${this.currentUserId}`);
-      
-    } catch (error) {
-      console.error('Error fetching current user:', error);
-      throw error;
-    }
+    const me = await this.client.getMe();
+    this.currentUserId = me.id;
+    this.currentUsername = me.username;
+    console.error(`Monitoring notifications go to the signed-in user: ${me.username} (${me.id})`);
   }
 
   /**
-   * Creates or finds a direct message channel for the current user
+   * Opens the direct message channel between the signed-in user and the notified user
+   * (the signed-in user's own DM unless monitoring.userId is set).
+   * Fails closed: no fallback to another DM or to a public channel
    */
   private async createDirectMessageChannel(): Promise<void> {
-    try {
-      if (!this.currentUserId) {
-        throw new Error('Current user ID is not set');
-      }
-
-      // Try to create a direct message channel with the user
-      try {
-        // First, try to find an existing DM channel
-        const response = await this.client.getChannels(100, 0);
-        
-        if (response && response.channels && Array.isArray(response.channels)) {
-          // Look for a direct message channel
-          for (const channel of response.channels) {
-            // Direct message channels have type 'D'
-            if (channel.type === 'D') {
-              this.directMessageChannelId = channel.id;
-              console.error(`Found direct message channel: ${channel.id}`);
-              return;
-            }
-          }
-        }
-        
-        // If we couldn't find a DM channel, try to create one
-        console.error('Could not find a direct message channel, attempting to create one...');
-        
-        try {
-          // Create a direct message channel with the current user
-          const dmChannel = await this.client.createDirectMessageChannel(this.currentUserId);
-          this.directMessageChannelId = dmChannel.id;
-          console.error(`Created direct message channel: ${dmChannel.id}`);
-          return;
-        } catch (createError) {
-          if (createError instanceof MattermostAuthenticationError) {
-            throw createError;
-          }
-          console.error('Error creating direct message channel:', createError);
-        }
-        
-        // If creating a DM channel fails, use town-square as a fallback
-        for (const channel of response.channels) {
-          if (channel.name === 'town-square') {
-            this.directMessageChannelId = channel.id;
-            console.error(`Using town-square as fallback notification channel: ${channel.id}`);
-            return;
-          }
-        }
-      } catch (innerError) {
-        if (innerError instanceof MattermostAuthenticationError) {
-          throw innerError;
-        }
-        console.error('Error finding/creating DM channel:', innerError);
-      }
-
-      throw new Error('Could not find a suitable notification channel');
-    } catch (error) {
-      console.error('Error creating direct message channel:', error);
-      throw error;
+    if (!this.currentUserId) {
+      throw new Error('Current user ID is not set');
     }
+    const dmChannel = await this.client.createDirectMessageChannel(this.currentUserId);
+    this.directMessageChannelId = dmChannel.id;
+    console.error(`Using the self direct message channel for notifications: ${dmChannel.id}`);
   }
 
   /**
