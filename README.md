@@ -176,9 +176,13 @@ The server supports multiple configuration methods with the following priority (
 | `--url <url>` | Mattermost API URL (e.g., https://mattermost.example.com/api/v4) |
 | `--token <token>` | Mattermost personal access token |
 | `--team-id <id>` | Mattermost team ID |
+| `--read-only` | Disable every tool that changes Mattermost, see [Read-only mode](#read-only-mode) |
+| `--download-dir <dir>` | Folder that `mattermost_download_file` saves into (default: `<tmp>/mattermost-mcp`) |
 | `--run-monitoring` | Run topic monitoring immediately on startup |
 | `--exit-after-monitoring` | Exit after running monitoring (use with --run-monitoring) |
 | `--help` | Show help message |
+
+Prefer `MATTERMOST_TOKEN` over `--token`: command-line arguments are visible to other local users in `ps`.
 
 ### Environment Variables
 
@@ -187,18 +191,22 @@ The server supports multiple configuration methods with the following priority (
 | `MATTERMOST_URL` | Mattermost API URL |
 | `MATTERMOST_TOKEN` | Mattermost personal access token (optional: without it the server uses [browser sign-in](#browser-sign-in-no-token)) |
 | `MATTERMOST_TEAM_ID` | Mattermost team ID |
+| `MATTERMOST_READ_ONLY` | `1`, `true`, `yes` or `on` enables [read-only mode](#read-only-mode) |
+| `MATTERMOST_MCP_DOWNLOAD_DIR` | Folder that `mattermost_download_file` saves into (default: `<tmp>/mattermost-mcp`) |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | Proxy for the automatic Chromium download in browser sign-in |
 | `PLAYWRIGHT_DOWNLOAD_HOST`, `PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT` | Mirror and connection timeout for the automatic Chromium download |
 
 ### Configuration File
 
-Create `config.local.json` (gitignored) or use `config.json`:
+Copy `config.example.json` to `config.local.json` or `config.json` (both gitignored):
 
 ```json
 {
   "mattermostUrl": "https://your-mattermost-instance.com/api/v4",
   "token": "your-personal-access-token",
   "teamId": "your-team-id",
+  "readOnly": false,
+  "downloadDirectory": "~/Downloads/mattermost",
   "monitoring": {
     "enabled": false,
     "schedule": "*/15 * * * *",
@@ -208,6 +216,41 @@ Create `config.local.json` (gitignored) or use `config.json`:
   }
 }
 ```
+
+## Read-only mode
+
+Start the server with `--read-only`, `MATTERMOST_READ_ONLY=1` or `"readOnly": true` in the config file to use it only for reading:
+
+- `mattermost_post_message`, `mattermost_reply_to_thread`, `mattermost_add_reaction`, `mattermost_edit_post` and `mattermost_run_monitoring` are removed from the tool list, and a call by name is refused.
+- The client also refuses every non-GET request to Mattermost.
+- Topic monitoring does not start, because it posts notifications.
+- Reading channels, posts, threads, users and files, and `mattermost_download_file`, keep working.
+
+```json
+{
+  "mcpServers": {
+    "mattermost": {
+      "command": "npx",
+      "args": ["-y", "@conarti/mattermost-mcp@latest"],
+      "env": {
+        "MATTERMOST_URL": "https://your-mattermost.com/api/v4",
+        "MATTERMOST_TOKEN": "your-token",
+        "MATTERMOST_TEAM_ID": "your-team-id",
+        "MATTERMOST_READ_ONLY": "1"
+      }
+    }
+  }
+}
+```
+
+## Security notes
+
+Messages and files in Mattermost are written by other people, and the model reads them as tool output. A message can try to make the model call other tools (prompt injection). The server limits what such a message can reach:
+
+- `mattermost_download_file` writes only inside the download directory. Absolute paths, `~`, `..` and symlinks leading outside are rejected, and an existing file is replaced only with `overwrite: true`.
+- Every channel, post, user and file id is checked to be a 26-character Mattermost id before any request.
+- Use read-only mode, or keep manual approval for the write tools in your client, so a message cannot make the model post, edit or react on your behalf.
+- Prefer a token of a dedicated, low-privilege account over an administrator's.
 
 ## Claude Code Integration
 
@@ -279,7 +322,7 @@ The first tool call opens the sign-in window and, on the first sign-in, download
 #### `mattermost_get_channel_history` Options
 
 - `channel_id` (required): The ID of the channel
-- `limit`: Number of messages to retrieve. **If not specified or 0, returns ALL messages**
+- `limit`: Number of messages to retrieve. If not specified or 0, returns the most recent messages, up to 1000
 - `page` (default: 0): Page number for pagination (only used when limit > 0)
 - `since_date`: ISO 8601 date to get messages after (e.g., "2025-01-15")
 - `before_date`: ISO 8601 date to get messages before. Use with `since_date` for date ranges
@@ -289,7 +332,7 @@ The first tool call opens the sign-in window and, on the first sign-in, download
 **Examples:**
 
 ```javascript
-// Get ALL messages from a channel
+// Get the most recent messages (up to 1000)
 { "channel_id": "abc123" }
 
 // Get last 50 messages
@@ -322,23 +365,25 @@ Posts with attachments in `mattermost_get_channel_history` and `mattermost_get_t
 | Tool | Description |
 |------|-------------|
 | `mattermost_get_file_info` | Get metadata of an attached file (name, extension, size, MIME type, image size, post ID) |
-| `mattermost_download_file` | Download an attached file to the local disk and return its absolute path and metadata |
+| `mattermost_download_file` | Download an attached file into the download directory and return its absolute path and metadata |
 
 #### `mattermost_download_file` Options
 
 - `file_id` (required): The ID of the file, from `file_ids` or `files` of a post
-- `output_path`: Where to save the file
-  - Not set: the system temporary directory, as `mattermost-mcp/{file_id}_{name}`
+- `output_path`: Where to save the file, relative to the download directory (`--download-dir`, `MATTERMOST_MCP_DOWNLOAD_DIR` or `downloadDirectory`; default `<tmp>/mattermost-mcp`)
+  - Not set: `{file_id}_{name}` in the download directory; downloading the same file again replaces it
   - An existing directory, or a path ending with `/` or `\`: the file is saved inside it with its original name, missing directories are created
   - Any other path: the file path, missing parent directories are created
-  - A leading `~` expands to your home directory (`~user` is not expanded), relative paths are resolved from the server working directory
-  - An existing file at the target path is overwritten
+  - Absolute paths, `~`, drive letters and paths that leave the download directory (`..`, symlinks) are rejected
+- `overwrite` (default: false): Replace an existing file at `output_path`. Without it the call fails instead of overwriting
 - `inline` (default: false): Also return the image as MCP image content. Only `image/png`, `image/jpeg`, `image/gif` and `image/webp` up to 1 MB are returned inline; otherwise the response has `inline_skipped_reason`
 
 **Examples:**
 
 - Save to the temporary directory: `{ "file_id": "abcdefghijklmnopqrstuvwxyz" }`
-- Save into `~/Downloads` and show a small image inline: `{ "file_id": "abcdefghijklmnopqrstuvwxyz", "output_path": "~/Downloads/", "inline": true }`
+- Save into a subfolder of the download directory and show a small image inline: `{ "file_id": "abcdefghijklmnopqrstuvwxyz", "output_path": "screenshots/", "inline": true }`
+
+The download directory must belong to the user running the server and must not be writable by group or others; otherwise the download is refused.
 
 ### User Tools
 
@@ -375,6 +420,8 @@ The server includes a topic monitoring system that can:
   }
 }
 ```
+
+Notifications quote the matching messages. Without `notificationChannelId` they go to a direct message channel between you (the token's user, from `/users/me`) and `userId` (or yourself when `userId` is not set). If that lookup fails, the monitor does not start: it never falls back to a public channel.
 
 ### Running Monitoring Manually
 
