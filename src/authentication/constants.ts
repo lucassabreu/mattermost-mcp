@@ -20,9 +20,9 @@ export const CHROMIUM_INSTALL_ARGUMENTS = ['install', 'chromium', '--no-shell'] 
 export const BROWSER_INSTALLATION_COMPLETE_MARKER_FILE_NAME = 'INSTALLATION_COMPLETE';
 export const INSTALLATION_FAILURE_MARKER = 'Failed to install browsers';
 export const INSTALLATION_PROGRESS_PATTERN = /(\d+)%\s+of\s+([\d.]+\s*\w+)/;
-/* Playwright печатает Downloading ${title} from ${url} перед каждой попыткой скачать архив, часть from может идти после ANSI-кода */
+/* Playwright prints Downloading ${title} from ${url} before every archive download attempt, the from part may come after an ANSI code */
 export const INSTALLATION_DOWNLOAD_START_PATTERN = /^Downloading .+ from /;
-/* Заголовок архива заканчивается на (playwright chromium v1243) или (playwright ffmpeg v1011) */
+/* The archive title ends with (playwright chromium v1243) or (playwright ffmpeg v1011) */
 export const INSTALLATION_DOWNLOAD_BUILD_NAME_PATTERN = /\(playwright ([\w-]+) v\d+\)/;
 export const CHROMIUM_DOWNLOAD_COMPONENT_NAME = 'Chromium';
 export const UNKNOWN_DOWNLOAD_COMPONENT_NAME = 'Browser component';
@@ -37,7 +37,7 @@ export const PROFILE_IN_USE_MARKERS = [
   'Failed to create a ProcessSingleton',
   'Opening in existing browser session',
 ] as const;
-/* Playwright заменяет журнал запуска с No usable sandbox своим текстом Chromium sandboxing failed */
+/* Playwright replaces the launch log containing No usable sandbox with its own text Chromium sandboxing failed */
 export const MISSING_SANDBOX_MARKERS = ['No usable sandbox', 'Chromium sandboxing failed'] as const;
 export const DISABLE_CHROMIUM_SANDBOX_VARIABLE = 'MATTERMOST_MCP_DISABLE_CHROMIUM_SANDBOX';
 export const DISABLE_CHROMIUM_SANDBOX_VALUE = '1';
@@ -104,7 +104,7 @@ export const END_EVENT = 'end';
 export const INSTALLER_TERMINATION_SIGNAL = 'SIGTERM';
 export const INSTALLER_KILL_SIGNAL = 'SIGKILL';
 export const INSTALLATION_OUTPUT_LINE_LIMIT = 50;
-/** Незавершённая строка вывода установщика: 64 КБ, лишнее отбрасывается с начала */
+/** Incomplete installer output line: 64 KB, the excess is dropped from the start */
 export const INSTALLATION_PENDING_OUTPUT_CHARACTER_LIMIT = 64 * 1024;
 export const INSTALLATION_FAILURE_REASON_MAX_LENGTH = 500;
 export const STACK_TRACE_LINE_PATTERN = /^\s+at /;
@@ -116,7 +116,7 @@ export const INSPECTED_PROPERTY_LINE_PATTERN = /^\s+[\w$]+: /;
 export const ERROR_HEADER_LINE_PATTERN = /^\s*(?:[A-Z]\w*)?Error\b/;
 export const INSPECTED_ERROR_CODE_LINE_PATTERN = /^\s+code: '([^'\s]+)',?\s*$/;
 export const SPAWN_SYSTEM_CALL_PATTERN = /^spawn(?:\s|$)/;
-/* Жадный захват до последнего @ в слове: пароль прокси может содержать /, ? и # без кодирования */
+/* Greedy match up to the last @ in a word: a proxy password may contain /, ? and # unencoded */
 export const URL_CREDENTIALS_PATTERN = /\/\/\S*@/g;
 export const REDACTED_URL_CREDENTIALS = '//***@';
 export const TRAILING_SLASHES_PATTERN = /\/+$/;

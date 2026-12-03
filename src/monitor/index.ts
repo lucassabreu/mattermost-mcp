@@ -28,7 +28,7 @@ export class TopicMonitor {
    * @param config Monitoring configuration
    */
   constructor(client: MattermostClient, config: MonitoringConfig) {
-    /* Запуски по расписанию и runNow идут вне вызова инструмента и не должны открывать окно входа */
+    /* Scheduled runs and runNow happen outside a tool call and must not open a login window */
     this.client = client.withCallContext(BACKGROUND_CALL_CONTEXT);
     this.config = config;
     this.scheduler = new Scheduler(config, this.monitorChannels.bind(this));

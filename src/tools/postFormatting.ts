@@ -27,7 +27,7 @@ export function formatFile(file: FileInfo): FormattedFile {
   };
 }
 
-/** У постов без вложений ключей file_ids и files нет, чтобы вывод не рос */
+/** Posts without attachments have no file_ids and files keys, so the output does not grow */
 export function formatPostAttachments(post: Post): FormattedPostAttachments {
   const attachments: FormattedPostAttachments = {};
   if (post.file_ids && post.file_ids.length > 0) {

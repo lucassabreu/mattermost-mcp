@@ -64,13 +64,13 @@ interface MattermostRequestOptions {
   body?: unknown;
   failureMessage: string;
   includeResponseBodyInError: boolean;
-  /** Статус ответа и тело ошибки в stderr, как делал getChannels в 1.1.2 */
+  /** Response status and error body go to stderr, as getChannels did in 1.1.2 */
   logResponseDiagnostics?: boolean;
-  /** Без значения запрос объявляет JSON тело, как все запросы 1.1.2 */
+  /** Without a value the request declares a JSON body, like all 1.1.2 requests */
   sendJsonContentType?: boolean;
 }
 
-/** Ошибка ответа Mattermost со статусом, текст сообщения прежний */
+/** Mattermost response error with a status, the message text is unchanged */
 export class MattermostRequestError extends Error {
   constructor(
     message: string,
@@ -82,7 +82,7 @@ export class MattermostRequestError extends Error {
 
 export const READ_ONLY_REQUEST_MESSAGE = 'Refused: the Mattermost MCP server is running in read-only mode';
 
-/** Запрос на изменение в режиме только чтения: последний рубеж, если проверка инструмента пропущена */
+/** Mutating request in read-only mode: the last line of defense if the tool check was skipped */
 export class MattermostReadOnlyError extends Error {
   constructor(action: string) {
     super(`${action}: ${READ_ONLY_REQUEST_MESSAGE}`);
@@ -106,7 +106,7 @@ export class MattermostClient {
     this.teamId = this.config.teamId;
   }
 
-  /** Представление клиента для одного вызова инструмента: общий провайдер токена, свой контекст */
+  /** Client view for a single tool call: shared token provider, own context */
   withCallContext(callContext: RequestCallContext): MattermostClient {
     return new MattermostClient({
       config: this.config,
@@ -130,7 +130,7 @@ export class MattermostClient {
     return this.config.downloadDirectory ?? defaultDownloadDirectory();
   }
 
-  /** Отмена вызова учитывается только в браузерном режиме: статический режим, как в 1.1.2, от неё не зависит */
+  /** Call cancellation is honored only in browser mode: static mode, as in 1.1.2, does not depend on it */
   private get cancellationSignal(): AbortSignal | undefined {
     return this.tokenProvider.mode === AUTHENTICATION_MODES.BROWSER ? this.callContext.cancellationSignal : undefined;
   }
@@ -140,7 +140,7 @@ export class MattermostClient {
     return (await response.json()) as ResponseBody;
   }
 
-  /** Тело отдаётся потоком без чтения в память, читает его вызывающий */
+  /** The body is handed out as a stream without reading into memory, the caller reads it */
   private async requestBinary(options: MattermostRequestOptions): Promise<NodeJS.ReadableStream> {
     const response = await this.authorizedSend({ ...options, sendJsonContentType: false });
     if (response.body === null) {
@@ -149,7 +149,7 @@ export class MattermostClient {
     return response.body;
   }
 
-  /** Ровно один повтор после 401: провайдер получает отвергнутый токен, в статическом режиме повтора нет */
+  /** Exactly one retry after a 401: the provider receives the rejected token, there is no retry in static mode */
   private async authorizedSend(options: MattermostRequestOptions): Promise<HttpResponse> {
     if (this.readOnly && options.method !== HTTP_GET_METHOD) {
       throw new MattermostReadOnlyError(options.failureMessage);
@@ -163,7 +163,7 @@ export class MattermostClient {
       if (recoveredToken === undefined) {
         throw await this.createFailureError(options, response);
       }
-      /* Непрочитанное тело отвергнутого ответа держит соединение до сборки мусора */
+      /* An unread body of a rejected response holds the connection until garbage collection */
       await response.text().catch(() => undefined);
       this.throwIfCallCancelled(options);
       response = await this.send(options, recoveredToken);
@@ -183,7 +183,7 @@ export class MattermostClient {
     return response;
   }
 
-  /** Вход, дождавшийся отмены вызова, сохраняет токен в сессии, но действие вызова уже не отправляется */
+  /** A login that waited out a call cancellation saves the token in the session, but the call's action is no longer sent */
   private throwIfCallCancelled(options: MattermostRequestOptions): void {
     if (this.cancellationSignal?.aborted) {
       authenticationLogger(REQUEST_CANCELLED_LOG_MESSAGE);
@@ -233,7 +233,7 @@ export class MattermostClient {
     console.error(`Fetching channels from URL: ${url.toString()}`);
 
     try {
-      /* API возвращает массив каналов, а ChannelsResponse ожидает объект со списком */
+      /* The API returns an array of channels, while ChannelsResponse expects an object with a list */
       const channelsArray = await this.request<Channel[] | ChannelsResponse>({
         method: HTTP_GET_METHOD,
         url: url.toString(),
@@ -286,7 +286,7 @@ export class MattermostClient {
     limit: number = 30,
     page: number = 0,
     options?: {
-      /** Unix-время в миллисекундах */
+      /** Unix time in milliseconds */
       since?: number;
       before?: string;
       after?: string;
@@ -320,13 +320,13 @@ export class MattermostClient {
       since?: number;
       before?: string;
       after?: string;
-      /** По умолчанию без ограничения */
+      /** Unlimited by default */
       maxPosts?: number;
     }
   ): Promise<PostsResponse> {
     const allPosts: Record<string, Post> = {};
     const allOrder: string[] = [];
-    /* Максимум Mattermost API на одну страницу */
+    /* Mattermost API maximum per page */
     const perPage = 200;
     let page = 0;
     let hasMore = true;
@@ -378,7 +378,7 @@ export class MattermostClient {
       url: `${this.baseUrl}/posts/${encodeURIComponent(postId)}/patch`,
       body: { message },
       failureMessage: 'Failed to edit post',
-      /* Текст сервера объясняет отказ при 400 и 403 */
+      /* The server text explains the refusal on 400 and 403 */
       includeResponseBodyInError: true,
     });
   }
@@ -463,7 +463,7 @@ export class MattermostClient {
     });
   }
 
-  /** Включает приватные каналы и личные сообщения */
+  /** Includes private channels and direct messages */
   async getMyChannels(limit: number = 100, page: number = 0): Promise<ChannelsResponse> {
     const url = new URL(`${this.baseUrl}${CURRENT_USER_API_PATH}/channels`);
     url.searchParams.append('page', page.toString());

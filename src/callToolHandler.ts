@@ -8,13 +8,13 @@ import type { MattermostClient } from "./client.js";
 import { executeTool } from "./tools/index.js";
 
 export interface CallToolHandlerDependencies {
-  /** Нужна только отправка уведомлений о прогрессе входа */
+  /** Only sending login progress notifications is needed */
   server: Pick<Server, "notification">;
   client: MattermostClient;
   logger: AuthenticationLogger;
 }
 
-/** Обработчик tools/call: инструмент получает интерактивный контекст с прогрессом по progressToken и сигналом отмены клиента */
+/** Handler for tools/call: the tool gets an interactive context with progress via progressToken and the client's cancellation signal */
 export function createCallToolHandler({ server, client, logger }: CallToolHandlerDependencies) {
   return async (request: CallToolRequest, extra: Pick<RequestHandlerExtra<ServerRequest, ServerNotification>, "signal">) => {
     console.error(`Received CallToolRequest for tool: ${request.params.name}`);

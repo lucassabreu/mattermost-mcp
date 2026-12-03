@@ -32,7 +32,7 @@ const STICKY_BIT = 0o1000;
 const ROOT_USER_ID = 0;
 const SHARED_CONFIG_DIRECTORY_MODE = 0o755;
 const PRIVATE_DIRECTORY_OPEN_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-/* O_NONBLOCK не даёт зависнуть на FIFO, подложенном вместо файла токена */
+/* O_NONBLOCK keeps a FIFO planted in place of the token file from hanging us */
 const TOKEN_FILE_OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const SYMBOLIC_LINK_PROBLEM = 'is a symbolic link';
 const NOT_DIRECTORY_PROBLEM = 'is not a directory';
@@ -47,7 +47,7 @@ export interface StatePaths {
   tokenFilePath: string;
   loginLockPath: string;
   loginLockBreakPath: string;
-  /** Временные файлы установщика Chromium */
+  /** Temporary files of the Chromium installer */
   installationTemporaryDirectory: string;
 }
 
@@ -71,7 +71,7 @@ function createUnsafeStateDirectoryError(stateDirectory: string, problem: string
   );
 }
 
-/** Закрывает дескриптор после операции; ошибка закрытия не заглушает уже летящую ошибку операции */
+/** Closes the descriptor after the operation; a close error does not mask an error already in flight from the operation */
 async function useFileHandle<Result>(handle: FileHandle, operation: () => Promise<Result>): Promise<Result> {
   let result: Result;
   try {
@@ -89,14 +89,14 @@ function isOwnedByAnotherUser(stats: Stats): boolean {
   return currentUserId !== undefined && stats.uid !== currentUserId;
 }
 
-/* Проверки и chmod идут через дескриптор, поэтому подмена пути на symlink после открытия не меняет права цели */
+/* Checks and chmod go through the descriptor, so swapping the path for a symlink after opening does not change the target's permissions */
 async function securePrivateDirectory(directory: string): Promise<void> {
   const handle = await open(directory, PRIVATE_DIRECTORY_OPEN_FLAGS).catch(async (error: unknown) => {
     const errorCode = getErrorCode(error);
     if (errorCode !== SYMBOLIC_LINK_LOOP_ERROR_CODE && errorCode !== NOT_DIRECTORY_ERROR_CODE) {
       throw error;
     }
-    /* На symlink с O_DIRECTORY Linux может ответить ENOTDIR, поэтому вид записи уточняется отдельно */
+    /* On a symlink with O_DIRECTORY Linux may answer ENOTDIR, so the entry kind is determined separately */
     const isSymbolicLink = await lstat(directory).then((stats) => stats.isSymbolicLink(), () => false);
     throw createUnsafeStateDirectoryError(directory, isSymbolicLink ? SYMBOLIC_LINK_PROBLEM : NOT_DIRECTORY_PROBLEM);
   });
@@ -109,7 +109,7 @@ async function securePrivateDirectory(directory: string): Promise<void> {
     if (isOwnedByAnotherUser(stats)) {
       throw createUnsafeStateDirectoryError(directory, FOREIGN_OWNER_PROBLEM);
     }
-    /* Установщик Playwright создаёт папки без явного режима, поэтому права ужесточаются */
+    /* The Playwright installer creates folders without an explicit mode, so permissions are tightened */
     if ((stats.mode & PERMISSION_BITS_MASK) !== PRIVATE_DIRECTORY_MODE) {
       await handle.chmod(PRIVATE_DIRECTORY_MODE);
     }
@@ -117,8 +117,8 @@ async function securePrivateDirectory(directory: string): Promise<void> {
 }
 
 /*
- * Чужой пользователь с правом записи в ~/.config или $HOME может переименовать папку состояния и подложить свою.
- * Проверка идёт по stat с переходом по symlink: важны права той папки, в которой реально лежит состояние
+ * Another user with write access to ~/.config or $HOME could rename the state folder and plant their own.
+ * The check uses stat following symlinks: what matters are the permissions of the folder where the state actually lives
  */
 async function ensureSafeParentDirectories(stateDirectory: string): Promise<void> {
   if (process.getuid === undefined) {
@@ -144,7 +144,7 @@ async function ensureSafeParentDirectories(stateDirectory: string): Promise<void
 
 export async function ensureStateDirectory(paths: StatePaths): Promise<void> {
   const { stateDirectory } = paths;
-  /* ~/.config общая для других программ и остаётся читаемой, но без записи группе: при umask 002 проверка ниже отвергла бы папку, созданную самим сервером */
+  /* ~/.config is shared with other programs and stays readable, but without group write: under umask 002 the check below would reject a folder created by the server itself */
   await mkdir(dirname(stateDirectory), { recursive: true, mode: SHARED_CONFIG_DIRECTORY_MODE });
   await ensureSafeParentDirectories(stateDirectory);
   try {
@@ -196,8 +196,8 @@ function parseStoredSiteUrl(value: unknown): string | undefined {
 }
 
 /*
- * Файл с широкими правами не исправляется chmod, а игнорируется: чтение идёт и при старте, где ничего не пишется,
- * а секрет из такого файла мог уже утечь. Следующий вход заменит файл новым с правами 0600
+ * A file with broad permissions is not fixed with chmod but ignored: it is read at startup too, where nothing is written,
+ * and the secret from such a file could already have leaked. The next login replaces the file with a new one with 0600 permissions
  */
 function describeUnsafeTokenFile(stats: Stats): string | undefined {
   if (!stats.isFile()) {
@@ -212,7 +212,7 @@ function describeUnsafeTokenFile(stats: Stats): string | undefined {
   return undefined;
 }
 
-/* Временный файл с токеном переживает SIGKILL писателя; PID в имени показывает, что писателя уже нет */
+/* A temporary file with a token survives SIGKILL of the writer; the PID in the name shows the writer is gone */
 async function removeAbandonedTemporaryTokenFiles(tokenFilePath: string): Promise<void> {
   const directory = dirname(tokenFilePath);
   const temporaryFilePrefix = `${basename(tokenFilePath)}${TEMPORARY_FILE_NAME_SEPARATOR}`;
@@ -237,7 +237,7 @@ async function synchronizeDirectory(directory: string): Promise<void> {
     directoryHandle = await open(directory, 'r');
     await directoryHandle.sync();
   } catch {
-    /* Синхронизация папки поддерживается не везде, запись токена от неё не зависит */
+    /* Folder sync is not supported everywhere, token writing does not depend on it */
   } finally {
     await directoryHandle?.close().catch(() => undefined);
   }

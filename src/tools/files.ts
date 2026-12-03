@@ -13,7 +13,7 @@ import { formatFile } from "./postFormatting.js";
 
 export const PARTIAL_FILE_SUFFIX = ".part";
 export const INLINE_IMAGE_MAX_BYTES = 1024 * 1024;
-/** Только растровые форматы: SVG и редкие типы клиенты MCP отвергают */
+/** Raster formats only: MCP clients reject SVG and rare types */
 export const INLINE_IMAGE_MIME_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 export const INVALID_FILE_ID_MESSAGE = "Invalid file_id: expected a 26-character Mattermost id";
 export const INLINE_SKIPPED_SIZE_REASON = "Inline skipped: file is larger than 1 MB";
@@ -46,10 +46,10 @@ export function createFileExistsMessage(path: string): string {
   return `A file already exists at ${path}. Pass overwrite=true to replace it.`;
 }
 
-/** Ошибка пути назначения: текст уходит модели как есть */
+/** Destination path error: the text goes to the model as is */
 export class DownloadPathError extends Error {}
 
-/** Операции с диском после скачивания, подменяются в тестах без глобальных моков */
+/** Disk operations after download, replaced in tests without global mocks */
 export interface DownloadFileSystem {
   rm(path: string, options: { force: boolean }): Promise<void>;
   stat(path: string): Promise<{ size: number; isDirectory(): boolean }>;
@@ -118,7 +118,7 @@ export const downloadFileTool: Tool = {
   },
 };
 
-/** Имя с сервера сводится к basename, чтобы не выйти из папки назначения */
+/** The server-provided name is reduced to its basename so it cannot escape the destination folder */
 export function sanitizeFileName(name: string, fallback: string): string {
   const baseName = name.split(PATH_SEPARATOR_PATTERN).pop() ?? "";
   return NAMES_OUTSIDE_DIRECTORY.includes(baseName) ? fallback : baseName;
@@ -339,12 +339,12 @@ export async function handleDownloadFile(
       downloadDirectory: realDownloadDirectory,
       stat: fileSystem.stat,
     });
-    /* Путь по умолчанию принадлежит серверу и привязан к file_id, его повторная загрузка перезаписывает файл */
+    /* The default path belongs to the server and is bound to file_id, re-downloading overwrites the file */
     await assertTargetWritable(targetPath, overwrite || !output_path);
     await mkdir(dirname(targetPath), { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
     await assertInsideAfterSymlinks(realDownloadDirectory, dirname(targetPath));
 
-    /* Запись во временный файл и rename: при сбое старый файл по тому же пути не тронут, параллельные загрузки не пересекаются */
+    /* Write to a temporary file and rename: on failure the old file at the same path is untouched, parallel downloads do not collide */
     partialPath = join(dirname(targetPath), `.${basename(targetPath)}.${randomUUID()}${PARTIAL_FILE_SUFFIX}`);
     const body = await client.downloadFile(file_id);
     await pipeline(body, createWriteStream(partialPath, { flags: "wx" }));
@@ -361,7 +361,7 @@ export async function handleDownloadFile(
           imageData = (await fileSystem.readFile(targetPath)).toString("base64");
         }
       } catch (error) {
-        /* Файл уже сохранён, поэтому сбой чтения для inline не должен превращать успех в ошибку */
+        /* The file is already saved, so an inline read failure must not turn success into an error */
         console.error("Error reading file for inline:", error);
         inlineDecision = { inline: false, reason: INLINE_SKIPPED_READ_FAILED_REASON };
       }

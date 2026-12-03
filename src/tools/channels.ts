@@ -5,7 +5,7 @@ import { formatPostAttachments } from "./postFormatting.js";
 import { createErrorResult } from "./errorResult.js";
 import { findInvalidIdField } from "./mattermostId.js";
 
-/** Без limit история читается целиком, но не больше этого числа сообщений */
+/** Without limit the history is read in full, but no more than this number of messages */
 export const MAX_HISTORY_POSTS = 1000;
 
 // Tool definition for listing channels

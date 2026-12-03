@@ -1,21 +1,21 @@
 /**
- * Межпроцессная блокировка входа через файлы login.lock и login.lock.break.
+ * Inter-process login lock via the files login.lock and login.lock.break.
  *
- * Возраст записей считается только по createdAtMilliseconds и часам процесса, без времени файловой системы.
+ * Record age is computed only from createdAtMilliseconds and the process clock, without file system time.
  *
- * Остаточный риск: login.lock.break можно вытеснить как брошенную у любого держателя, который простоял
- * с ней дольше lockBreakStaleAgeMilliseconds (сон ноутбука, SIGSTOP). Второй путь к той же гонке:
- * удаление брошенной login.lock.break идёт как «перечитать, затем удалить», и между этими действиями
- * другой процесс может удалить её сам и записать свежую, которую первый затем удалит. Третий путь:
- * renew() заменяет login.lock через rename безусловно, и держатель, заснувший между проверкой nonce
- * и rename, перезапишет запись процесса, который успел снять блокировку. В этих случаях два процесса
- * могут считать себя держателями, и последней защитой от второго входа остаётся singleton-блокировка
- * профиля Chromium.
+ * Residual risk: login.lock.break can be evicted as abandoned from any holder that has held
+ * it longer than lockBreakStaleAgeMilliseconds (laptop sleep, SIGSTOP). A second path to the same race:
+ * removal of an abandoned login.lock.break goes as "re-read, then delete", and between these actions
+ * another process may delete it itself and write a fresh one, which the first then deletes. A third path:
+ * renew() replaces login.lock via rename unconditionally, and a holder that fell asleep between the nonce check
+ * and the rename will overwrite the record of a process that managed to release the lock. In these cases two processes
+ * may consider themselves holders, and the last defense against a second login remains the Chromium profile
+ * singleton lock.
  *
- * Запись login.lock из будущего не считается брошенной: у мёртвого держателя её снимает проверка PID, а у живого
- * такое правило после скачка часов назад отобрало бы блокировку. login.lock.break из будущего дальше порога
- * считается брошенной: её держат миллисекунды, а без правила упавший держатель заблокировал бы вход, пока часы
- * не догонят её время.
+ * A login.lock record from the future is not considered abandoned: for a dead holder the PID check removes it, and for a live one
+ * such a rule would take the lock away after a clock jump backwards. A login.lock.break from the future beyond the threshold
+ * is considered abandoned: it is held for milliseconds, and without the rule a crashed holder would block login until the clock
+ * catches up with its time.
  */
 import { randomUUID } from 'node:crypto';
 import { closeSync, fstatSync, linkSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,7 @@ export type LoginLockRenewalResult = 'renewed' | 'lost' | 'busy';
 
 export interface HeldLoginLock {
   readonly record: LoginLockRecord;
-  /** Обновляет createdAtMilliseconds своей записи, пока идёт установка Chromium */
+  /** Updates createdAtMilliseconds of its own record while Chromium is being installed */
   renew(): Promise<LoginLockRenewalResult>;
   release(): Promise<void>;
 }
@@ -75,7 +75,7 @@ export interface LoginLockOptions {
   logger: AuthenticationLogger;
   clock?: Clock;
   isProcessAlive?: (processId: number) => boolean;
-  /** Шов только для детерминированных тестов гонок */
+  /** Seam for deterministic race tests only */
   raceHook?: (stage: LockRaceStage) => Promise<void>;
 }
 
@@ -85,13 +85,13 @@ interface LockOwnership {
   released: boolean;
 }
 
-/* process.kill принимает только 32-битный PID со знаком, на большем он бросает не ESRCH, и процесс выглядел бы живым */
+/* process.kill accepts only a signed 32-bit PID; for a larger one it throws something other than ESRCH, and the process would look alive */
 const MAXIMUM_PROCESS_ID = 0x7fffffff;
 const LOCK_FILE_OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-/* Пустая строка не разбирается как запись */
+/* An empty string is not parsed as a record */
 const UNREADABLE_LOCK_FILE_CONTENT = '';
 
-/* Набор общий для всех экземпляров в процессе, иначе чужой экземпляр счёл бы живую свою запись брошенной */
+/* The set is shared by all instances in the process, otherwise another instance would consider its own live record abandoned */
 const ownedLockNonces = new Set<string>();
 
 function serializeRecord(record: LoginLockRecord): string {
@@ -129,8 +129,8 @@ function describeErrorCode(error: unknown): string {
 }
 
 /**
- * FIFO, symlink или папка на месте файла блокировки читаются как нечитаемая запись: такую login.lock снимают как
- * устаревшую, а login.lock.break как брошенную. O_NONBLOCK не даёт открытию FIFO повесить вызов
+ * A FIFO, symlink or folder in place of the lock file is read as an unreadable record: such a login.lock is removed as
+ * stale, and such a login.lock.break as abandoned. O_NONBLOCK keeps opening a FIFO from hanging the call
  */
 async function readOptionalFile(filePath: string): Promise<string | undefined> {
   let handle: FileHandle;
@@ -153,7 +153,7 @@ async function readOptionalFile(filePath: string): Promise<string | undefined> {
   }
 }
 
-/** Синхронный вариант readOptionalFile для обработчика exit; отсутствующий файл и symlink дают исключение */
+/** Synchronous variant of readOptionalFile for the exit handler; a missing file and a symlink throw an exception */
 function readLockFileSync(filePath: string): string {
   const descriptor = openSync(filePath, LOCK_FILE_OPEN_FLAGS);
   try {
@@ -176,8 +176,8 @@ async function unlinkIgnoringMissing(filePath: string): Promise<boolean> {
 }
 
 /**
- * Пишет запись во временный файл и публикует её через link, поэтому файл блокировки никогда не бывает неполным
- * @returns false, если целевой файл уже существует
+ * Writes the record to a temporary file and publishes it via link, so the lock file is never incomplete
+ * @returns false if the target file already exists
  */
 async function writeRecordExclusively(targetPath: string, record: LoginLockRecord): Promise<boolean> {
   const temporaryPath = `${targetPath}.${record.nonce}${TEMPORARY_FILE_EXTENSION}`;
@@ -263,7 +263,7 @@ export class LoginLock {
       }
       this.logger(`stale login lock removed (${state.reason})`);
       await this.raceHook?.('after-stale-unlink');
-      /* Если файл уже есть, его успел создать обычный захват, и тот процесс единственный владелец */
+      /* If the file already exists, an ordinary acquisition created it, and that process is the sole owner */
       return await this.publishOwnedLockRecord();
     } finally {
       await this.removeOwnLockBreak(serializeRecord(lockBreakRecord));
@@ -275,8 +275,8 @@ export class LoginLock {
   }
 
   /**
-   * Публикует свою запись login.lock. Nonce попадает в набор до link: иначе другой экземпляр в этом процессе
-   * между link и регистрацией увидит свой PID с неизвестным nonce и снимет живую запись как брошенную
+   * Publishes its own login.lock record. The nonce goes into the set before link: otherwise another instance in this process
+   * would see its own PID with an unknown nonce between link and registration and remove the live record as abandoned
    */
   private async publishOwnedLockRecord(): Promise<HeldLoginLock | undefined> {
     const record = this.createRecord();
@@ -322,7 +322,7 @@ export class LoginLock {
     );
   }
 
-  /** @returns true, если брошенной вспомогательной блокировки больше нет */
+  /** @returns true if the abandoned helper lock is gone */
   private async removeStaleLockBreak(observedRawContent: string): Promise<boolean> {
     const currentRawContent = await readOptionalFile(this.paths.loginLockBreakPath);
     if (currentRawContent === undefined) {
@@ -336,20 +336,20 @@ export class LoginLock {
     return true;
   }
 
-  /** Никогда не бросает: вызывается из finally */
+  /** Never throws: called from finally */
   private async removeOwnLockBreak(ownRawContent: string): Promise<void> {
     try {
       if ((await readOptionalFile(this.paths.loginLockBreakPath)) === ownRawContent) {
         await unlinkIgnoringMissing(this.paths.loginLockBreakPath);
       }
     } catch {
-      /* Вспомогательная блокировка без живого владельца снимется по возрасту */
+      /* A helper lock without a live owner is removed by age */
     }
   }
 
   /**
-   * Берёт login.lock.break для release() и renew()
-   * @returns сырое содержимое своей записи или undefined, если срок истёк
+   * Takes login.lock.break for release() and renew()
+   * @returns the raw contents of its own record, or undefined if the deadline has passed
    */
   private async acquireLockBreak(deadlineMilliseconds: number): Promise<string | undefined> {
     while (this.clock.now() < deadlineMilliseconds) {
@@ -369,7 +369,7 @@ export class LoginLock {
     return undefined;
   }
 
-  /** Nonce записи уже зарегистрирован в publishOwnedLockRecord */
+  /** The record's nonce is already registered in publishOwnedLockRecord */
   private takeOwnership(record: LoginLockRecord): HeldLoginLock {
     const ownership: LockOwnership = {
       record,
@@ -412,11 +412,11 @@ export class LoginLock {
   }
 
   /**
-   * Запись обновляется под login.lock.break: снимающий сверяет сырое содержимое под той же блокировкой,
-   * поэтому обновление видно ему либо до сверки, либо после снятия, когда nonce уже чужой
+   * The record is updated under login.lock.break: the remover compares raw contents under the same lock,
+   * so the update is visible to it either before the comparison or after removal, when the nonce is already foreign
    */
   private async renew(ownership: LockOwnership): Promise<LoginLockRenewalResult> {
-    /* release() мог оставить запись при занятой вспомогательной блокировке, и обновление оживило бы её */
+    /* release() may have left the record while the helper lock was busy, and an update would revive it */
     if (ownership.released) {
       return 'lost';
     }
@@ -461,8 +461,8 @@ export class LoginLock {
   }
 
   /**
-   * Синхронный и никогда не бросает: если обработчик exit бросит, Node не вызовет следующие обработчики,
-   * среди них обработчик Playwright, который убивает Chromium
+   * Synchronous and never throws: if an exit handler throws, Node does not call the following handlers,
+   * among them the Playwright handler that kills Chromium
    */
   private releaseOnExit(ownership: LockOwnership): void {
     try {
@@ -477,7 +477,7 @@ export class LoginLock {
         linkSync(temporaryPath, loginLockBreakPath);
         ownsLockBreak = true;
       } catch {
-        /* Процесс мог прервать собственную критическую секцию снятия или release */
+        /* The process may have interrupted its own critical section of removal or release */
         try {
           ownsLockBreak = parseRecord(readLockFileSync(loginLockBreakPath))?.processId === process.pid;
         } catch {
@@ -487,7 +487,7 @@ export class LoginLock {
         try {
           unlinkSync(temporaryPath);
         } catch {
-          /* Временный файл мог не создаться, и процесс всё равно завершается */
+          /* The temporary file may not have been created, and the process exits anyway */
         }
       }
       if (!ownsLockBreak) {
@@ -498,15 +498,15 @@ export class LoginLock {
           unlinkSync(loginLockPath);
         }
       } catch {
-        /* Записи или папки уже нет: снимать нечего, а запись с мёртвым PID другие процессы снимут сами */
+        /* The record or folder is already gone: nothing to remove, and a record with a dead PID will be removed by other processes themselves */
       }
       try {
         unlinkSync(loginLockBreakPath);
       } catch {
-        /* Вспомогательная блокировка без живого владельца снимется по возрасту */
+        /* A helper lock without a live owner is removed by age */
       }
     } catch {
-      /* Обработчик exit не должен бросать, иначе Node не вызовет следующие обработчики */
+      /* The exit handler must not throw, otherwise Node does not call the following handlers */
     }
   }
 }

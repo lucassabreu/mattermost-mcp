@@ -1,34 +1,34 @@
 /**
- * Конфигурация semantic-release. Порядок плагинов фиксирован намеренно:
- * commit-analyzer определяет тип бампа из сообщений коммитов, затем
- * release-notes-generator и changelog готовят текст и файл, затем npm записывает
- * версию и публикует пакет, затем github публикует релиз с заметками, и последним
- * git возвращает изменённые файлы в репозиторий. Если поставить git раньше npm,
- * в коммит уйдёт package.json со старой версией. Версии плагинов те же, что в
- * clouds-messenger-mcp, сверены с реестром npm:
+ * semantic-release configuration. The plugin order is fixed on purpose:
+ * commit-analyzer determines the bump type from commit messages, then
+ * release-notes-generator and changelog prepare the text and the file, then npm writes
+ * the version and publishes the package, then github publishes the release with notes, and last
+ * git commits the changed files back to the repository. If git is placed before npm,
+ * the commit would contain package.json with the old version. The plugin versions are the same as in
+ * clouds-messenger-mcp, checked against the npm registry:
  * semantic-release 25.0.9, @semantic-release/commit-analyzer 13.0.1,
  * @semantic-release/release-notes-generator 14.1.1, @semantic-release/changelog 7.0.0,
  * @semantic-release/npm 13.1.5, @semantic-release/github 12.0.9,
  * @semantic-release/git 11.0.1.
  *
- * Явного конфига не требует ни один плагин: changelog пишет CHANGELOG.md в корне,
- * npm публикует пакет из корня (поле `files: ["build"]` в package.json уже ограничивает
- * содержимое тарбола, поэтому `pkgRoot` не переопределяем), git по умолчанию коммитит
- * CHANGELOG.md, package.json и package-lock.json сообщением
- * `chore(release): <версия> [skip ci]`. Метка [skip ci] не даёт релизному коммиту
- * заново запустить workflow и уйти в цикл.
+ * No plugin needs explicit config: changelog writes CHANGELOG.md in the root,
+ * npm publishes the package from the root (the `files: ["build"]` field in package.json already limits
+ * the tarball contents, so we do not override `pkgRoot`), git by default commits
+ * CHANGELOG.md, package.json and package-lock.json with the message
+ * `chore(release): <version> [skip ci]`. The [skip ci] marker stops the release commit from
+ * triggering the workflow again and looping.
  *
- * Пакет уже на ветке 1.x, поэтому правило major zero (breaking -> minor) не нужно:
- * ломающее изменение штатно выпускает следующий MAJOR.
+ * The package is already on the 1.x branch, so the major zero rule (breaking -> minor) is not needed:
+ * a breaking change normally releases the next MAJOR.
  *
- * Ручной шаг перед первым релизом (делается один раз, при выпуске, не при подготовке).
- * В репозитории нет тегов, а без тега semantic-release считает историю пустой и
- * выпускает 1.0.0, которая уже занята в npm. Базовый тег ставится на коммит 3c6dd0d,
- * из которого опубликована последняя версия 1.1.2:
+ * Manual step before the first release (done once, at release time, not during preparation).
+ * The repository has no tags, and without a tag semantic-release treats the history as empty and
+ * releases 1.0.0, which is already taken on npm. The base tag is placed on commit 3c6dd0d,
+ * from which the last version 1.1.2 was published:
  *   git tag v1.1.2 3c6dd0d && git push origin v1.1.2
- * После этого первый прогон увидит после тега feat-коммит и посчитает 1.2.0. Версия
- * 1.2.0 в package.json уже записана вручную, это не мешает: npm version вызывается
- * с --allow-same-version.
+ * After that the first run sees a feat commit after the tag and computes 1.2.0. Version
+ * 1.2.0 is already written to package.json by hand, which does no harm: npm version is called
+ * with --allow-same-version.
  */
 export default {
   plugins: [

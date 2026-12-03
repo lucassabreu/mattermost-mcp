@@ -178,7 +178,7 @@ export interface HttpRequest {
   headers: Record<string, string>;
   body?: string;
   signal?: AbortSignal;
-  /** Без значения запрос следует редиректам, как в 1.1.2 */
+  /** Without a value the request follows redirects, as in 1.1.2 */
   redirect?: 'follow' | 'manual' | 'error';
 }
 
@@ -188,7 +188,7 @@ export interface HttpResponse {
   statusText: string;
   json(): Promise<unknown>;
   text(): Promise<string>;
-  /** Поток тела ответа, null только у ответов без тела */
+  /** Response body stream, null only for responses without a body */
   body: NodeJS.ReadableStream | null;
 }
 

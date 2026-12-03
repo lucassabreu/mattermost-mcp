@@ -302,8 +302,8 @@ export function loadConfig(): Config {
 export type AuthenticationMode = typeof AUTHENTICATION_MODES[keyof typeof AUTHENTICATION_MODES];
 
 /**
- * Предупреждение для браузерного входа по http на хост вне loopback: пароль в окне и токен идут без шифрования.
- * @returns текст предупреждения или undefined, если адрес безопасен или не разбирается
+ * Warning for browser login over http to a non-loopback host: the password in the window and the token travel unencrypted.
+ * @returns the warning text, or undefined if the address is safe or cannot be parsed
  */
 export function describeUnencryptedMattermostUrl(mattermostUrl: string): string | undefined {
   let parsedUrl: URL;
@@ -319,7 +319,7 @@ export function describeUnencryptedMattermostUrl(mattermostUrl: string): string 
   return `MATTERMOST_URL uses http:// for ${parsedUrl.hostname}: the password entered in the sign-in window and the session token are sent without encryption. Use https://.`;
 }
 
-/** Та же проверка истинности токена, что была в validateConfig: любой непустой токен включает статический режим */
+/** The same token truthiness check that was in validateConfig: any non-empty token enables static mode */
 export function resolveAuthenticationMode(config: Config): AuthenticationMode {
   return config.token ? AUTHENTICATION_MODES.STATIC : AUTHENTICATION_MODES.BROWSER;
 }

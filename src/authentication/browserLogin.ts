@@ -59,7 +59,7 @@ export function buildLoginPageUrl(siteUrl: string): string {
   return `${siteUrl}${LOGIN_PAGE_PATH}`;
 }
 
-/** Путь cookie сравнивается через pathname.startsWith(cookie.path), поэтому адрес заканчивается на / */
+/** The cookie path is compared via pathname.startsWith(cookie.path), so the address ends with / */
 function buildSessionCookieUrl(siteUrl: string): string {
   return `${siteUrl}${SESSION_COOKIE_URL_PATH}`;
 }
@@ -67,7 +67,7 @@ function buildSessionCookieUrl(siteUrl: string): string {
 export interface LoginBrowserCookie {
   name: string;
   value: string;
-  /** Для cookie с атрибутом Domain Playwright возвращает домен с точкой в начале */
+  /** For a cookie with the Domain attribute Playwright returns the domain with a leading dot */
   domain: string;
 }
 
@@ -88,18 +88,18 @@ export type BrowserInstallationState =
   | { kind: 'missing'; executablePath: string };
 
 export interface LoginBrowserLauncher {
-  /** Проверка без создания папок и без скачивания; вызывает только держатель login.lock */
+  /** Check without creating folders and without downloading; called only by the login.lock holder */
   inspectInstallation(): Promise<BrowserInstallationState>;
   launch(profileDirectory: string): Promise<LoginBrowserContext>;
 }
 
 type PlaywrightSignalHandlerOption = 'handleSIGINT' | 'handleSIGTERM' | 'handleSIGHUP';
 
-/** Обработчики сигналов Playwright выключены: сигналы обрабатывает сервер, а Chromium убивает обработчик exit Playwright */
+/** Playwright signal handlers are disabled: the server handles signals, and Chromium is killed by the Playwright exit handler */
 export interface ChromiumLaunchOptions extends Record<PlaywrightSignalHandlerOption, false> {
   headless: false;
   timeout: number;
-  /** По умолчанию Playwright запускает Chromium с --no-sandbox, а окно показывает контент участников Mattermost */
+  /** By default Playwright launches Chromium with --no-sandbox, and the window shows Mattermost participants' content */
   chromiumSandbox: boolean;
 }
 
@@ -152,7 +152,7 @@ export async function loadChromium(
   browsersDirectory: string,
   loadPlaywright: LoadPlaywright = importPlaywright,
 ): Promise<PlaywrightChromium> {
-  /* Playwright вычисляет папку сборок один раз при импорте, поэтому переменная ставится до него */
+  /* Playwright computes the builds folder once at import, so the variable is set before it */
   process.env[PLAYWRIGHT_BROWSERS_PATH_VARIABLE] = browsersDirectory;
   try {
     const playwright = await loadPlaywright();
@@ -170,7 +170,7 @@ export interface PlaywrightChromiumLauncherOptions {
   timings: AuthenticationTimings;
   logger: AuthenticationLogger;
   loadPlaywright?: LoadPlaywright;
-  /** По умолчанию process.env */
+  /** process.env by default */
   environment?: NodeJS.ProcessEnv;
 }
 
@@ -215,7 +215,7 @@ async function inspectChromiumFiles(
     return { kind: 'missing', executablePath };
   }
 
-  /* Маркер Playwright пишет последним, поэтому распакованная наполовину сборка считается отсутствующей */
+  /* Playwright writes the marker last, so a half-unpacked build is considered missing */
   const markerPath = join(browsersDirectory, revisionDirectoryName, BROWSER_INSTALLATION_COMPLETE_MARKER_FILE_NAME);
   const [executableExists, markerExists] = await Promise.all([fileExists(executablePath), fileExists(markerPath)]);
   return executableExists && markerExists ? { kind: 'installed', executablePath } : { kind: 'missing', executablePath };
@@ -301,7 +301,7 @@ export interface BrowserLoginDependencies {
 
 type RaceOutcome<T> = { kind: 'settled'; value: T } | { kind: 'failed'; error: unknown } | { kind: 'timed-out' };
 
-/** Гонка операции с часами; ожидание снимается сразу после итога, чтобы не держать таймер */
+/** Race of an operation against the clock; the wait is cleared right after the outcome so as not to hold the timer */
 async function raceWithClock<T>(operation: Promise<T>, milliseconds: number, clock: Clock): Promise<RaceOutcome<T>> {
   const sleepController = new AbortController();
   try {
@@ -369,8 +369,8 @@ export function createBrowserLogin(dependencies: BrowserLoginDependencies): Perf
 
     const findCandidate = (cookies: LoginBrowserCookie[]): string | undefined => {
       /*
-       * cookies(url) отдаёт и cookie родительского домена, которую мог поставить соседний сайт, поэтому домен
-       * должен совпадать с хостом Mattermost. httpOnly не требуется: прокси перед Mattermost может его снимать
+       * cookies(url) also returns the parent domain cookie, which a neighboring site could have set, so the domain
+       * must match the Mattermost host. httpOnly is not required: a proxy in front of Mattermost may strip it
        */
       const sessionCookies = cookies.filter(
         (cookie) =>
@@ -380,7 +380,7 @@ export function createBrowserLogin(dependencies: BrowserLoginDependencies): Perf
         lastCheckDescription = SESSION_COOKIE_NOT_FOUND_DESCRIPTION;
         return undefined;
       }
-      /* Cookie с этим именем может быть несколько, например для разных путей, и отвергнутая может идти первой */
+      /* There may be several cookies with this name, for example for different paths, and a rejected one may come first */
       const candidateCookie = sessionCookies.find(
         (cookie) => cookie.value !== rejectedToken && !rejectedCandidates.has(cookie.value),
       );
@@ -436,7 +436,7 @@ export function createBrowserLogin(dependencies: BrowserLoginDependencies): Perf
         }
         page = newPageOutcome.value;
       }
-      /* Вход определяется по cookie, поэтому ошибка и истечение навигации не прерывают ожидание */
+      /* Login is detected by the cookie, so a navigation error or timeout does not interrupt the wait */
       await raceWithClock(
         page.goto(buildLoginPageUrl(siteUrl), {
           waitUntil: LOGIN_PAGE_WAIT_CONDITION,
@@ -449,7 +449,7 @@ export function createBrowserLogin(dependencies: BrowserLoginDependencies): Perf
       let nextWaitingLogElapsedMilliseconds = LOGIN_WAITING_LOG_INTERVAL_MILLISECONDS;
       while (true) {
         if (contextClosed || context.pages().length === 0) {
-          /* На macOS закрытие последнего окна не завершает Chromium, поэтому cookie ещё можно прочитать */
+          /* On macOS closing the last window does not terminate Chromium, so the cookie can still be read */
           const finalCookies = contextClosed ? lastCookies : ((await readCookies()) ?? lastCookies);
           const finalCandidate = findCandidate(finalCookies);
           if (finalCandidate !== undefined && (await isCandidateAccepted(finalCandidate))) {

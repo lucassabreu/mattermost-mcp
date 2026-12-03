@@ -74,7 +74,7 @@ async function main() {
     console.error("Topic monitoring is disabled in configuration");
   }
 
-  /* Окно Chromium может быть открыто во время вызова: сервер завершается по SIGTERM и SIGHUP, а обработчик exit Playwright закрывает браузер */
+  /* A Chromium window may be open during a call: the server exits on SIGTERM and SIGHUP, and the Playwright exit handler closes the browser */
   if (client.authenticationMode === AUTHENTICATION_MODES.BROWSER) {
     installProcessShutdownHandlers(() => {
       console.error(SERVER_SHUTDOWN_MESSAGE);

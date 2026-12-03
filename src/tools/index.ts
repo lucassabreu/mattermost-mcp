@@ -117,7 +117,7 @@ export async function executeTool(
     };
   }
   
-  /* Скрытый из списка инструмент всё равно можно вызвать по имени, поэтому проверка здесь */
+  /* A tool hidden from the list can still be called by name, so the check is here */
   if (client.readOnly && WRITE_TOOL_NAMES.includes(toolName)) {
     return {
       content: [

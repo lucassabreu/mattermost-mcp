@@ -1,9 +1,9 @@
-/** Идентификатор Mattermost: 26 символов из строчных латинских букв и цифр */
+/** Mattermost identifier: 26 characters of lowercase Latin letters and digits */
 const MATTERMOST_ID_PATTERN = /^[a-z0-9]{26}$/;
-/** Имя эмодзи Mattermost: строчные буквы, цифры, _, + и - */
+/** Mattermost emoji name: lowercase letters, digits, _, + and - */
 const EMOJI_NAME_PATTERN = /^[a-z0-9_+-]{1,64}$/;
 
-/** Проверка до запроса: id попадает в URL и в имя файла по умолчанию */
+/** Check before the request: the id ends up in the URL and in the default file name */
 export function isValidMattermostId(id: unknown): id is string {
   return typeof id === "string" && MATTERMOST_ID_PATTERN.test(id);
 }
@@ -19,8 +19,8 @@ export function createInvalidIdMessage(field: string): string {
 export const INVALID_EMOJI_NAME_MESSAGE = "Invalid emoji_name: expected lowercase letters, digits, _, + or - (without colons)";
 
 /**
- * Проверяет поля-идентификаторы аргументов инструмента до любого запроса.
- * @returns текст ошибки для первого неверного поля или undefined
+ * Validates the identifier fields of the tool arguments before any request.
+ * @returns the error text for the first invalid field, or undefined
  */
 export function findInvalidIdField(
   args: Record<string, unknown>,
