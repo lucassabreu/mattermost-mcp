@@ -26,7 +26,7 @@ export function getErrorCode(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Первая строка текста ошибки: стек и многострочные рамки Playwright в сообщения не попадают */
+/** First line of the error text: the stack and Playwright's multi-line frames do not end up in messages */
 export function getErrorFirstLine(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   return text.split('\n').find((line) => line.trim().length > 0)?.trim() ?? text.trim();
@@ -55,13 +55,13 @@ export function createStderrAuthenticationLogger(): AuthenticationLogger {
 
 export interface Clock {
   now(): number;
-  /** При отмене сигнала таймер снимается, а промис разрешается сразу */
+  /** When the signal aborts, the timer is cleared and the promise resolves immediately */
   sleep(milliseconds: number, signal?: AbortSignal): Promise<void>;
   setInterval(callback: () => void, milliseconds: number): unknown;
   clearInterval(handle: unknown): void;
 }
 
-/* Глобальные функции берутся в момент вызова, чтобы mock.timers в тестах подменял и эти часы */
+/* Global functions are looked up at call time, so mock.timers in tests also replaces this clock */
 export const systemClock: Clock = {
   now: () => Date.now(),
   sleep: (milliseconds, signal) =>
@@ -87,7 +87,7 @@ export const systemClock: Clock = {
 export function installProcessShutdownHandlers(onShutdown: () => void): void {
   for (const signal of SHUTDOWN_SIGNALS) {
     process.on(signal, () => {
-      /* Без finally исключение из onShutdown завершило бы процесс с кодом 1 */
+      /* Without finally an exception from onShutdown would end the process with code 1 */
       try {
         onShutdown();
       } finally {

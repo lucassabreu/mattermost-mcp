@@ -1,7 +1,7 @@
 name: CI
 
-# Прогон на каждый push и на каждый pull request: сборка пакета публичная,
-# поэтому проверка не ждёт merge, а закрывает ветку до него.
+# Runs on every push and every pull request: the package build is public,
+# so the check does not wait for the merge, and gates the branch before it.
 on:
   push:
   pull_request:
@@ -15,19 +15,19 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      # npm ci, а не npm install: lock-файл источник истины, состав зависимостей
-      # в CI обязан совпадать с локальным до патч-версии. Chromium при этом не
-      # скачивается: у playwright нет install-скрипта, браузер ставится лениво,
-      # на первом браузерном входе.
+      # npm ci, not npm install: the lock file is the source of truth, and the dependency set
+      # in CI must match the local one down to the patch version. Chromium is not
+      # downloaded here: playwright has no install script, the browser is installed lazily,
+      # on the first browser login.
       - run: npm ci
-      # Сборка до тестов: она проверяет, что публикуемый build собирается тем же
-      # tsconfig, которым пользуется релизный workflow.
+      # Build before tests: it checks that the published build compiles with the same
+      # tsconfig that the release workflow uses.
       - run: npm run build
-      # Живой Mattermost и настоящий Chromium в CI не участвуют: браузерный вход,
-      # установщик Chromium и HTTP клиент проверяются на фейках и дочерних процессах
-      # из test/fixtures, сеть наружу тестам не нужна.
+      # A live Mattermost and a real Chromium are not part of CI: browser login,
+      # the Chromium installer and the HTTP client are tested with fakes and child processes
+      # from test/fixtures, so the tests need no outbound network.
       - run: npm test
-      # Проверка поставки: настоящий тарбол, чистая установка, tools/list по stdio.
-      # Только она ловит потерянный shebang, забытый файл в files и
-      # незарегистрированный инструмент, поэтому идёт в CI, а не остаётся ручным шагом.
+      # Delivery check: a real tarball, a clean install, tools/list over stdio.
+      # Only it catches a lost shebang, a file forgotten in files, and
+      # an unregistered tool, so it runs in CI instead of staying a manual step.
       - run: npm run verify:package

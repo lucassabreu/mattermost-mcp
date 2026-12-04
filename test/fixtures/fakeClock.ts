@@ -19,7 +19,7 @@ interface PendingSleepWaiter {
   resolve: () => void;
 }
 
-/** Ручные часы: время двигается только через advance, поэтому ожидания в тестах считаются шагами */
+/** Manual clock: time moves only through advance, so waits in tests are counted in steps */
 export class FakeClock implements Clock {
   private currentMilliseconds: number;
   private nextSequence = 0;
@@ -79,7 +79,7 @@ export class FakeClock implements Clock {
     }
   }
 
-  /** Срабатывает ожидания и интервалы по порядку срока; ожидания, созданные их продолжениями, ждут следующего advance */
+  /** Fires waits and intervals in deadline order; waits created by their continuations wait for the next advance */
   advance(milliseconds: number): void {
     const targetMilliseconds = this.currentMilliseconds + milliseconds;
     while (true) {

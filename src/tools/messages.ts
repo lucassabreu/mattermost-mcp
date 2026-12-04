@@ -10,7 +10,7 @@ import {
   EditPostArgs
 } from "../types.js";
 import { createErrorResult } from "./errorResult.js";
-import { isValidMattermostId } from "./mattermostId.js";
+import { INVALID_EMOJI_NAME_MESSAGE, findInvalidIdField, isValidEmojiName, isValidMattermostId } from "./mattermostId.js";
 import { formatPostAttachments } from "./postFormatting.js";
 
 export const INVALID_POST_ID_MESSAGE = "Invalid post_id: expected a 26-character Mattermost id";
@@ -116,7 +116,14 @@ export async function handlePostMessage(
   args: PostMessageArgs
 ) {
   const { channel_id, message } = args;
-  
+  const invalidId = findInvalidIdField({ ...args }, ["channel_id"]);
+  if (invalidId !== undefined) {
+    return createErrorResult(invalidId);
+  }
+  if (typeof message !== "string") {
+    return createErrorResult(INVALID_MESSAGE_MESSAGE);
+  }
+
   try {
     const response = await client.createPost(channel_id, message);
     
@@ -155,7 +162,14 @@ export async function handleReplyToThread(
   args: ReplyToThreadArgs
 ) {
   const { channel_id, post_id, message } = args;
-  
+  const invalidId = findInvalidIdField({ ...args }, ["channel_id", "post_id"]);
+  if (invalidId !== undefined) {
+    return createErrorResult(invalidId);
+  }
+  if (typeof message !== "string") {
+    return createErrorResult(INVALID_MESSAGE_MESSAGE);
+  }
+
   try {
     const response = await client.createPost(channel_id, message, post_id);
     
@@ -195,7 +209,13 @@ export async function handleAddReaction(
   args: AddReactionArgs
 ) {
   const { post_id, emoji_name } = args;
-  
+  if (!isValidMattermostId(post_id)) {
+    return createErrorResult(INVALID_POST_ID_MESSAGE);
+  }
+  if (!isValidEmojiName(emoji_name)) {
+    return createErrorResult(INVALID_EMOJI_NAME_MESSAGE);
+  }
+
   try {
     const response = await client.addReaction(post_id, emoji_name);
     
@@ -234,7 +254,10 @@ export async function handleGetThreadReplies(
   args: GetThreadRepliesArgs
 ) {
   const { post_id } = args;
-  
+  if (!isValidMattermostId(post_id)) {
+    return createErrorResult(INVALID_POST_ID_MESSAGE);
+  }
+
   try {
     const response = await client.getPostThread(post_id);
     

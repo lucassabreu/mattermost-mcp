@@ -2,6 +2,6 @@ import { loadChromium } from '../../src/authentication/browserLogin.js';
 
 const [browsersDirectory] = process.argv.slice(2);
 
-/* Настоящий импорт playwright: вычисляется только путь, Chromium не запускается и не скачивается */
+/* Real playwright import: only the path is computed, Chromium is neither launched nor downloaded */
 const chromium = await loadChromium(browsersDirectory);
 process.stdout.write(chromium.executablePath());

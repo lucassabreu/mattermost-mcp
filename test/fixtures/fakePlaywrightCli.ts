@@ -1,6 +1,6 @@
 /**
- * Заменяет cli.js Playwright в дочерних процессах тестов: ничего не скачивает и не обращается к сети.
- * Режим берётся из переменной PLAYWRIGHT_CLI_FIXTURE_VARIABLES.MODE.
+ * Replaces Playwright's cli.js in test child processes: downloads nothing and does not touch the network.
+ * The mode is taken from the PLAYWRIGHT_CLI_FIXTURE_VARIABLES.MODE variable.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +21,7 @@ function buildProgressLine(percent: number, totalSizeDescription: string): strin
   return `|${'■'.repeat(filledWidth)}${' '.repeat(PROGRESS_BAR_WIDTH - filledWidth)}| ${String(percent).padStart(3)}% of ${totalSizeDescription}`;
 }
 
-/** Вывод Playwright 1.63.0 без TTY для одного архива: logPolitely до и после построчного прогресса */
+/** Playwright 1.63.0 output without a TTY for one archive: logPolitely before and after the line-by-line progress */
 function writeArchiveDownload(title: string, url: string, directoryName: string, percents: number[], totalSizeDescription: string): void {
   process.stdout.write(`Downloading ${title} from ${url}\n`);
   for (const percent of percents) {
@@ -67,7 +67,7 @@ if (mode === PLAYWRIGHT_CLI_FIXTURE_MODES.SUCCESS) {
     syscall: 'getaddrinfo',
     hostname: 'cdn.playwright.dev',
   });
-  /* Внук установщика печатает ошибку через console.error: после стека идёт блок свойств */
+  /* The installer's grandchild prints the error through console.error: a properties block follows the stack */
   process.stderr.write(`${inspect(networkError)}\n`);
   process.stdout.write('Failed to install browsers\nError: Download failure, code=1\n');
   process.exitCode = 1;

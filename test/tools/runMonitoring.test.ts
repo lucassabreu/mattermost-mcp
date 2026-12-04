@@ -42,7 +42,7 @@ const MONITORING_SCENARIO: FakeHttpScenario = (_token, record) => {
 
 let monitoringModuleLoadCount = 0;
 
-/** Зарегистрированный монитор и общий запуск живут в состоянии модуля, поэтому каждый тест берёт свой экземпляр модуля */
+/** The registered monitor and the shared run live in module state, so each test takes its own module instance */
 async function importFreshMonitoringModule(): Promise<MonitoringModule> {
   monitoringModuleLoadCount += 1;
   const moduleUrl = new URL(`../../src/tools/monitoring.js?instance=${monitoringModuleLoadCount}`, import.meta.url);
@@ -97,7 +97,7 @@ test('J1: two parallel run monitoring calls in browser mode start the monitor on
     monitoring.handleRunMonitoring(client.withCallContext(createInteractiveContext()), {}, loader.load),
     monitoring.handleRunMonitoring(client.withCallContext(createInteractiveContext()), {}, loader.load),
   ]);
-  /* Оба вызова прошли вход и проверку экземпляра, пока первый запуск ещё не завершён */
+  /* Both calls passed login and the instance check while the first run is not yet finished */
   await waitForCondition(() => http.records.filter((record) => record.url === CURRENT_USER_URL).length === 2);
   await waitForCondition(() => start.mock.callCount() > 0);
   await flushAsyncWork();
@@ -126,7 +126,7 @@ test('J2: browser mode registers the monitor only after a successful start, so t
   const { client, tokenProvider } = createClient(AUTHENTICATION_MODES.BROWSER);
   const loader = countingLoader(MONITORING_CONFIG);
 
-  /* Как при старте сервера в index.ts: запуск без токена отклоняется */
+  /* As at server start in index.ts: a start without a token is rejected */
   const startupMonitor = new TopicMonitor(client, MONITORING_CONFIG);
   await assert.rejects(monitoring.startAndRegisterTopicMonitor(startupMonitor, AUTHENTICATION_MODES.BROWSER), {
     message: START_FAILURE_MESSAGE,

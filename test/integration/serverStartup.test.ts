@@ -35,14 +35,14 @@ const STATIC_TOKEN = 'static-secret-token-0001';
 const TOOLS_LIST_REQUEST_ID = 2;
 const EXPECTED_TOOL_COUNT = 13;
 const UNENCRYPTED_URL_WARNING_FRAGMENT = 'sent without encryption';
-/* Сервер не обращается к адресу до вызова инструмента, поэтому несуществующий хост не даёт сетевых запросов */
+/* The server does not touch the address before a tool call, so a nonexistent host causes no network requests */
 const UNENCRYPTED_REMOTE_MATTERMOST_URL = 'http://chat.example.test/api/v4';
 
 const temporaryDirectories: string[] = [];
 const startedServers: ChildProcessWithoutNullStreams[] = [];
 
 after(async () => {
-  /* Сигнал только по PID своего дочернего сервера, если тест упал до его завершения */
+  /* Signal only by the PID of its own child server, if the test failed before it finished */
   for (const server of startedServers) {
     if (server.exitCode === null && server.signalCode === null && server.pid !== undefined) {
       process.kill(server.pid, FIXTURE_KILL_SIGNAL);
@@ -58,7 +58,7 @@ interface JsonRpcMessage {
 
 interface ServerRun {
   standardOutputLines: string[];
-  /** Строки stdout, которые не разобрались как JSON, с текстом ошибки разбора */
+  /** Stdout lines that failed to parse as JSON, with the parse error text */
   standardOutputParseErrors: string[];
   standardError: string;
   toolNames: string[];
@@ -66,7 +66,7 @@ interface ServerRun {
   exitSignal: NodeJS.Signals | null;
 }
 
-/** Сервер из build-test: для build/index.js конфиг нашёл бы отслеживаемый config.json с плейсхолдером токена */
+/** Server from build-test: for build/index.js the config would find the tracked config.json with a token placeholder */
 async function runServerUntilToolsList(
   homeDirectory: string,
   token: string | undefined,
@@ -101,7 +101,7 @@ async function runServerUntilToolsList(
     server.once(PROCESS_EXIT_EVENT, (code, signal) => resolve({ code, signal }));
   });
   const toolsListResponse = new Promise<JsonRpcMessage>((resolve, reject) => {
-    /* Исключение в обработчике data уронило бы процесс теста, поэтому ошибки разбора копятся и проверяются assert */
+    /* An exception in the data handler would crash the test process, so parse errors are accumulated and checked with assert */
     server.stdout.on(DATA_EVENT, (chunk: string) => {
       const lines = `${pendingStandardOutput}${chunk}`.split(OUTPUT_LINE_SEPARATOR);
       pendingStandardOutput = lines.pop() ?? '';
@@ -149,7 +149,7 @@ async function runServerUntilToolsList(
   const response = await toolsListResponse;
   const toolNames = (response.result?.tools ?? []).map((tool) => tool.name);
 
-  /* stdin остаётся открытым: процесс завершает только сигнал */
+  /* stdin stays open: only a signal ends the process */
   assert.ok(server.pid !== undefined);
   process.kill(server.pid, stopSignal);
   const { code, signal } = await exited;

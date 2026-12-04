@@ -18,7 +18,7 @@ export function createDeferred<T>(): Deferred<T> {
 
 export interface TrackedPromise<T> {
   readonly promise: Promise<T>;
-  /** Разрешается после итога промиса и никогда не отклоняется */
+  /** Resolves after the promise settles and never rejects */
   readonly done: Promise<void>;
   readonly settled: boolean;
   readonly error: unknown;
@@ -56,7 +56,7 @@ export function trackPromise<T>(promise: Promise<T>): TrackedPromise<T> {
   };
 }
 
-/** Даёт выполниться микрозадачам и завершённым файловым операциям без реального ожидания по времени */
+/** Lets microtasks and completed file operations run without real time-based waiting */
 export function flushAsyncWork(): Promise<void> {
   return new Promise<void>((resolve) => setImmediate(resolve));
 }
@@ -72,8 +72,8 @@ export async function waitForCondition(condition: () => boolean, maximumIteratio
 }
 
 /**
- * Двигает часы шагами, каждый раз дожидаясь нужного числа ожиданий или итога операции
- * @returns время часов в момент итога
+ * Moves the clock in steps, each time waiting for the required number of waits or the operation's result
+ * @returns the clock time at the moment of the result
  */
 export async function advanceClockUntilSettled(
   clock: FakeClock,
@@ -94,7 +94,7 @@ export async function advanceClockUntilSettled(
   throw new Error('operation did not settle while advancing the fake clock');
 }
 
-/** Делает ровно count шагов часов; бросает, если операция завершилась раньше */
+/** Makes exactly count clock steps; throws if the operation finished earlier */
 export async function advanceClockSteps(
   clock: FakeClock,
   tracked: TrackedPromise<unknown>,

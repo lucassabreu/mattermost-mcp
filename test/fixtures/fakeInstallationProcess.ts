@@ -8,20 +8,20 @@ import type {
 import { CLOSE_EVENT, ERROR_EVENT, PROCESS_EXIT_EVENT } from '../../src/authentication/constants.js';
 
 export interface FakeInstallationProcessOptions {
-  /** Сигналы только записываются в журнал, процесс сам не завершается */
+  /** Signals are only recorded in the log, the process does not end by itself */
   ignoreSignals?: boolean;
-  /** kill бросает исключение */
+  /** kill throws an exception */
   throwOnKill?: boolean;
 }
 
 export interface EmitExitOptions {
-  /** Без события close, как при потоке, который держит внук установщика */
+  /** No close event, like with a stream held by the installer's grandchild */
   withoutClose?: boolean;
 }
 
 let nextFakeProcessId = 900_000;
 
-/** Фейковый дочерний процесс установщика на PassThrough */
+/** Fake installer child process built on PassThrough */
 export class FakeInstallationChildProcess extends EventEmitter implements InstallationChildProcess {
   readonly pid: number | undefined = nextFakeProcessId++;
   readonly stdout = new PassThrough();
@@ -56,7 +56,7 @@ export class FakeInstallationChildProcess extends EventEmitter implements Instal
     this.stderr.write(chunk);
   }
 
-  /** Потоки заканчиваются первыми, затем exit и close на следующих итерациях цикла, как у настоящего процесса */
+  /** Streams end first, then exit and close on following loop iterations, like a real process */
   emitExit(code: number | null, signal: NodeJS.Signals | null, options: EmitExitOptions = {}): void {
     this.exitEmitted = true;
     this.stdout.end();
@@ -118,10 +118,10 @@ export class FakeInstallationSpawner {
   }
 }
 
-/** never[] принимает обработчик с любыми параметрами, как у перегрузок process.on */
+/** never[] accepts a handler with any parameters, like the process.on overloads */
 type ProcessEventListener = (...listenerArguments: never[]) => void;
 
-/** Внедряемые события процесса: обработчики exit регистрируются здесь, а не на настоящем process */
+/** Injected process events: exit handlers are registered here, not on the real process */
 export class FakeProcessEvents {
   private readonly listeners = new Map<string | symbol, ProcessEventListener[]>();
 

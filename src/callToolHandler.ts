@@ -1,6 +1,6 @@
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import type { CallToolRequest } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolRequest, ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import { PROGRESS_NOTIFICATION_METHOD } from "./authentication/constants.js";
 import type { AuthenticationLogger } from "./authentication/runtime.js";
 import { createToolCallContext } from "./authentication/session.js";
@@ -8,15 +8,15 @@ import type { MattermostClient } from "./client.js";
 import { executeTool } from "./tools/index.js";
 
 export interface CallToolHandlerDependencies {
-  /** Нужна только отправка уведомлений о прогрессе входа */
+  /** Only sending login progress notifications is needed */
   server: Pick<Server, "notification">;
   client: MattermostClient;
   logger: AuthenticationLogger;
 }
 
-/** Обработчик tools/call: инструмент получает интерактивный контекст с прогрессом по progressToken и сигналом отмены клиента */
+/** Handler for tools/call: the tool gets an interactive context with progress via progressToken and the client's cancellation signal */
 export function createCallToolHandler({ server, client, logger }: CallToolHandlerDependencies) {
-  return async (request: CallToolRequest, extra: RequestHandlerExtra) => {
+  return async (request: CallToolRequest, extra: Pick<RequestHandlerExtra<ServerRequest, ServerNotification>, "signal">) => {
     console.error(`Received CallToolRequest for tool: ${request.params.name}`);
     const callContext = createToolCallContext({
       progressToken: request.params._meta?.progressToken,

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -8,17 +8,18 @@ import { StaticTokenProvider } from '../../src/authentication/session.js';
 import { MattermostClient } from '../../src/client.js';
 import type { Config } from '../../src/config.js';
 import {
-  DOWNLOAD_DIRECTORY_NAME,
   INLINE_IMAGE_MAX_BYTES,
   INLINE_SKIPPED_READ_FAILED_REASON,
   INLINE_SKIPPED_SIZE_REASON,
   INVALID_FILE_ID_MESSAGE,
+  OUTPUT_PATH_NOT_RELATIVE_MESSAGE,
+  OUTPUT_PATH_OUTSIDE_MESSAGE,
   PARTIAL_FILE_SUFFIX,
+  createFileExistsMessage,
   createFileForbiddenMessage,
   createFileNotFoundMessage,
   createInlineSkippedTypeReason,
   decideInlineImage,
-  expandHomeDirectory,
   handleDownloadFile,
   handleGetFileInfo,
   resolveDownloadTarget,
@@ -59,20 +60,19 @@ async function createTemporaryDirectory(): Promise<string> {
 }
 
 interface DownloadEnvironment {
-  temporaryDirectory: string;
-  homeDirectory: string;
-  cwd: string;
+  /** Parent of the download directory, used for paths outside of it */
+  rootDirectory: string;
+  downloadDirectory: string;
 }
 
+/** The download directory is not created here: handleDownloadFile creates it */
 async function createDownloadEnvironment(): Promise<DownloadEnvironment> {
   const rootDirectory = await createTemporaryDirectory();
-  const environment = {
-    temporaryDirectory: join(rootDirectory, 'temporary'),
-    homeDirectory: join(rootDirectory, 'home'),
-    cwd: join(rootDirectory, 'working'),
-  };
-  await Promise.all(Object.values(environment).map((directory) => mkdir(directory)));
-  return environment;
+  return { rootDirectory, downloadDirectory: join(rootDirectory, 'downloads') };
+}
+
+function dependenciesFor(environment: DownloadEnvironment) {
+  return { downloadDirectory: environment.downloadDirectory };
 }
 
 function createFileHttp(fileInfo: FileInfo, createDownloadReply: () => FakeHttpReply = () => ({ status: 200, body: FILE_BYTES })): FakeHttp {
@@ -106,47 +106,112 @@ test('D1: file names from the server are reduced to a basename', () => {
   }
 });
 
-test('D2: a leading ~ expands to the home directory, ~user stays unchanged', () => {
-  const homeDirectory = join(tmpdir(), 'fake-home');
-  assert.equal(expandHomeDirectory('~', homeDirectory), homeDirectory);
-  assert.equal(expandHomeDirectory('~/a', homeDirectory), join(homeDirectory, 'a'));
-  assert.equal(expandHomeDirectory('~\\a', homeDirectory), join(homeDirectory, 'a'));
-  assert.equal(expandHomeDirectory('~user/a', homeDirectory), '~user/a');
-  assert.equal(expandHomeDirectory('downloads/~/a', homeDirectory), 'downloads/~/a');
+test('D2: absolute paths, ~, drive letters and paths leaving the directory are refused before any request', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const environment = await createDownloadEnvironment();
+  const http = createFileHttp(PDF_FILE_INFO);
+  const client = createClient(http);
+  const cases = [
+    { outputPath: join(environment.rootDirectory, 'outside.pdf'), expectedError: OUTPUT_PATH_NOT_RELATIVE_MESSAGE },
+    { outputPath: '/etc/passwd', expectedError: OUTPUT_PATH_NOT_RELATIVE_MESSAGE },
+    { outputPath: '~/.bashrc', expectedError: OUTPUT_PATH_NOT_RELATIVE_MESSAGE },
+    { outputPath: '~', expectedError: OUTPUT_PATH_NOT_RELATIVE_MESSAGE },
+    { outputPath: 'C:\\Users\\x\\a.pdf', expectedError: OUTPUT_PATH_NOT_RELATIVE_MESSAGE },
+    { outputPath: '\\\\server\\share\\a.pdf', expectedError: OUTPUT_PATH_NOT_RELATIVE_MESSAGE },
+    { outputPath: '../outside.pdf', expectedError: OUTPUT_PATH_OUTSIDE_MESSAGE },
+    { outputPath: 'a/../../outside.pdf', expectedError: OUTPUT_PATH_OUTSIDE_MESSAGE },
+    { outputPath: '..\\outside.pdf', expectedError: OUTPUT_PATH_OUTSIDE_MESSAGE },
+    { outputPath: '..', expectedError: OUTPUT_PATH_OUTSIDE_MESSAGE },
+  ];
+
+  for (const { outputPath, expectedError } of cases) {
+    const result: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID, output_path: outputPath }, dependenciesFor(environment));
+    assert.equal(result.isError, true, outputPath);
+    assert.equal(parseTextContent(result).error, expectedError, outputPath);
+  }
+  assert.equal(http.records.length, 0);
+  assert.deepEqual(await readdir(environment.rootDirectory), []);
 });
 
-test('D3: the download target follows the default, directory, trailing separator, ~, file and relative path rules', async () => {
+test('D3: the download target follows the default, directory, trailing separator, file and relative path rules inside the directory', async () => {
   const environment = await createDownloadEnvironment();
-  const existingDirectory = join(environment.cwd, 'existing');
-  await mkdir(existingDirectory);
+  const downloadDirectory = environment.downloadDirectory;
+  await mkdir(join(downloadDirectory, 'existing'), { recursive: true });
   const fileInfo = { id: SERVER_FILE_ID, name: '../screenshot.png' };
-  const resolveFor = (outputPath: string | undefined) => resolveDownloadTarget({ outputPath, fileInfo, ...environment });
+  const resolveFor = (outputPath: string | undefined) => resolveDownloadTarget({ outputPath, fileInfo, downloadDirectory });
 
-  assert.equal(
-    await resolveFor(undefined),
-    join(environment.temporaryDirectory, DOWNLOAD_DIRECTORY_NAME, `${SERVER_FILE_ID}_screenshot.png`),
-  );
-  assert.equal(await resolveFor(existingDirectory), join(existingDirectory, 'screenshot.png'));
-  assert.equal(await resolveFor(join(environment.cwd, 'new-directory') + '/'), join(environment.cwd, 'new-directory', 'screenshot.png'));
-  assert.equal(await resolveFor(join(environment.cwd, 'other-directory') + '\\'), join(environment.cwd, 'other-directory', 'screenshot.png'));
-  assert.equal(await resolveFor('~/new-directory/'), join(environment.homeDirectory, 'new-directory', 'screenshot.png'));
-  assert.equal(await resolveFor('~/saved.png'), join(environment.homeDirectory, 'saved.png'));
-  assert.equal(await resolveFor(join(environment.cwd, 'nested', 'saved.png')), join(environment.cwd, 'nested', 'saved.png'));
-  assert.equal(await resolveFor('relative/saved.png'), join(environment.cwd, 'relative', 'saved.png'));
-  assert.equal(await resolveFor('existing'), join(existingDirectory, 'screenshot.png'));
+  assert.equal(await resolveFor(undefined), join(downloadDirectory, `${SERVER_FILE_ID}_screenshot.png`));
+  assert.equal(await resolveFor('existing'), join(downloadDirectory, 'existing', 'screenshot.png'));
+  assert.equal(await resolveFor('new-directory/'), join(downloadDirectory, 'new-directory', 'screenshot.png'));
+  assert.equal(await resolveFor('other-directory\\'), join(downloadDirectory, 'other-directory', 'screenshot.png'));
+  assert.equal(await resolveFor('nested/saved.png'), join(downloadDirectory, 'nested', 'saved.png'));
+  assert.equal(await resolveFor('a/../saved.png'), join(downloadDirectory, 'saved.png'));
+  assert.equal(await resolveFor('./'), join(downloadDirectory, 'screenshot.png'));
 
   const accessDenied = Object.assign(new Error('permission denied'), { code: 'EACCES' });
   await assert.rejects(
     resolveDownloadTarget({
       outputPath: 'blocked/saved.png',
       fileInfo,
-      ...environment,
+      downloadDirectory,
       stat: async () => {
         throw accessDenied;
       },
     }),
     accessDenied,
   );
+});
+
+test('D3b: a symlink inside the download directory cannot lead the write outside of it', { skip: process.platform === 'win32' }, async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const environment = await createDownloadEnvironment();
+  const outsideDirectory = join(environment.rootDirectory, 'outside');
+  await mkdir(outsideDirectory);
+  await mkdir(environment.downloadDirectory, { mode: 0o700 });
+  await symlink(outsideDirectory, join(environment.downloadDirectory, 'escape'));
+  const client = createClient(createFileHttp(PDF_FILE_INFO));
+
+  for (const outputPath of ['escape', 'escape/', 'escape/saved.pdf', 'escape/deeper/saved.pdf']) {
+    const result: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID, output_path: outputPath }, dependenciesFor(environment));
+    assert.equal(result.isError, true, outputPath);
+    assert.equal(parseTextContent(result).error, OUTPUT_PATH_OUTSIDE_MESSAGE, outputPath);
+  }
+  assert.deepEqual(await readdir(outsideDirectory), []);
+});
+
+test('D3c: a download directory that is a symlink planted by someone else or writable by others is refused', { skip: process.platform === 'win32' }, async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const environment = await createDownloadEnvironment();
+  await mkdir(environment.downloadDirectory, { mode: 0o700 });
+  await chmod(environment.downloadDirectory, 0o777);
+  const http = createFileHttp(PDF_FILE_INFO);
+
+  const result: ToolResult = await handleDownloadFile(createClient(http), { file_id: FILE_ID }, dependenciesFor(environment));
+  assert.equal(result.isError, true);
+  assert.match(parseTextContent(result).error, /writable by group or others/);
+  assert.equal(http.records.length, 0);
+});
+
+test('D3d: an existing file at output_path is replaced only with overwrite=true', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const environment = await createDownloadEnvironment();
+  await mkdir(environment.downloadDirectory, { mode: 0o700 });
+  const existingPath = join(environment.downloadDirectory, 'kept.pdf');
+  await writeFile(existingPath, 'previous content');
+  const client = createClient(createFileHttp(PDF_FILE_INFO));
+
+  const refused: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID, output_path: 'kept.pdf' }, dependenciesFor(environment));
+  assert.equal(refused.isError, true);
+  assert.equal(parseTextContent(refused).error, createFileExistsMessage(existingPath));
+  assert.equal(await readFile(existingPath, 'utf8'), 'previous content');
+
+  const replaced: ToolResult = await handleDownloadFile(
+    client,
+    { file_id: FILE_ID, output_path: 'kept.pdf', overwrite: true },
+    dependenciesFor(environment),
+  );
+  assert.equal(replaced.isError, undefined);
+  assert.deepEqual(await readFile(existingPath), FILE_BYTES);
 });
 
 test('D4: inline is allowed only for png, jpeg, gif and webp up to 1 MB', () => {
@@ -170,7 +235,7 @@ test('D5: an invalid file_id returns isError without any HTTP request', async (t
   for (const invalidId of ['../x', FILE_ID.toUpperCase(), FILE_ID.slice(1)]) {
     const results: ToolResult[] = [
       await handleGetFileInfo(client, { file_id: invalidId }),
-      await handleDownloadFile(client, { file_id: invalidId }, environment),
+      await handleDownloadFile(client, { file_id: invalidId }, dependenciesFor(environment)),
     ];
     for (const result of results) {
       assert.equal(result.isError, true, invalidId);
@@ -203,13 +268,13 @@ test('D6: get file info returns the file metadata', async (t) => {
   );
 });
 
-test('D7: download writes the streamed bytes to the default path and overwrites an existing file without leftovers', async (t) => {
+test('D7: download writes the streamed bytes to the default path and replaces an earlier download of the same file without leftovers', async (t) => {
   t.mock.method(console, 'error', () => undefined);
   const environment = await createDownloadEnvironment();
   const client = createClient(createFileHttp(PDF_FILE_INFO));
-  const expectedPath = join(environment.temporaryDirectory, DOWNLOAD_DIRECTORY_NAME, `${FILE_ID}_report.pdf`);
+  const expectedPath = join(environment.downloadDirectory, `${FILE_ID}_report.pdf`);
 
-  const firstResult: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID }, environment);
+  const firstResult: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID }, dependenciesFor(environment));
   assert.equal(firstResult.isError, undefined);
   assert.equal(firstResult.content.length, 1);
   const output = parseTextContent(firstResult);
@@ -218,24 +283,23 @@ test('D7: download writes the streamed bytes to the default path and overwrites 
   assert.deepEqual(await readFile(expectedPath), FILE_BYTES);
 
   await writeFile(expectedPath, 'previous content that is longer than the download');
-  const secondResult: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID }, environment);
+  const secondResult: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID }, dependenciesFor(environment));
   assert.equal(secondResult.isError, undefined);
   assert.deepEqual(await readFile(expectedPath), FILE_BYTES);
-  assert.deepEqual(await listPartialFiles(join(environment.temporaryDirectory, DOWNLOAD_DIRECTORY_NAME)), []);
+  assert.deepEqual(await listPartialFiles(environment.downloadDirectory), []);
 });
 
-test('D8: download creates missing directories for trailing separators, ~ and file paths', async (t) => {
+test('D8: download creates missing directories for trailing separators and file paths', async (t) => {
   t.mock.method(console, 'error', () => undefined);
   const environment = await createDownloadEnvironment();
   const client = createClient(createFileHttp(PDF_FILE_INFO));
   const cases = [
-    { outputPath: 'created-directory/', expectedPath: join(environment.cwd, 'created-directory', 'report.pdf') },
-    { outputPath: '~/newdir/', expectedPath: join(environment.homeDirectory, 'newdir', 'report.pdf') },
-    { outputPath: 'deep/parents/saved.pdf', expectedPath: join(environment.cwd, 'deep', 'parents', 'saved.pdf') },
+    { outputPath: 'created-directory/', expectedPath: join(environment.downloadDirectory, 'created-directory', 'report.pdf') },
+    { outputPath: 'deep/parents/saved.pdf', expectedPath: join(environment.downloadDirectory, 'deep', 'parents', 'saved.pdf') },
   ];
 
   for (const { outputPath, expectedPath } of cases) {
-    const result: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID, output_path: outputPath }, environment);
+    const result: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID, output_path: outputPath }, dependenciesFor(environment));
     assert.equal(result.isError, undefined, outputPath);
     assert.equal(parseTextContent(result).path, expectedPath);
     assert.deepEqual(await readFile(expectedPath), FILE_BYTES, outputPath);
@@ -245,8 +309,8 @@ test('D8: download creates missing directories for trailing separators, ~ and fi
 test('D9: a stream failing in the middle returns isError, removes the partial file and keeps the previous file', async (t) => {
   t.mock.method(console, 'error', () => undefined);
   const environment = await createDownloadEnvironment();
-  const targetDirectory = join(environment.cwd, 'target');
-  await mkdir(targetDirectory);
+  const targetDirectory = join(environment.downloadDirectory, 'target');
+  await mkdir(targetDirectory, { recursive: true });
   const failingHttp = createFileHttp(PDF_FILE_INFO, () => ({
     status: 200,
     bodyStream: Readable.from(
@@ -259,8 +323,8 @@ test('D9: a stream failing in the middle returns isError, removes the partial fi
 
   const newFileResult: ToolResult = await handleDownloadFile(
     createClient(failingHttp),
-    { file_id: FILE_ID, output_path: join(targetDirectory, 'new.pdf') },
-    environment,
+    { file_id: FILE_ID, output_path: 'target/new.pdf' },
+    dependenciesFor(environment),
   );
   assert.equal(newFileResult.isError, true);
   assert.equal(parseTextContent(newFileResult).error, 'connection reset');
@@ -270,8 +334,8 @@ test('D9: a stream failing in the middle returns isError, removes the partial fi
   await writeFile(previousFilePath, 'previous content');
   const overwriteResult: ToolResult = await handleDownloadFile(
     createClient(failingHttp),
-    { file_id: FILE_ID, output_path: previousFilePath },
-    environment,
+    { file_id: FILE_ID, output_path: 'target/previous.pdf', overwrite: true },
+    dependenciesFor(environment),
   );
   assert.equal(overwriteResult.isError, true);
   assert.equal(await readFile(previousFilePath, 'utf8'), 'previous content');
@@ -282,13 +346,13 @@ test('D10: inline returns the text block first and an image block only for small
   t.mock.method(console, 'error', () => undefined);
   const environment = await createDownloadEnvironment();
 
-  const pngResult: ToolResult = await handleDownloadFile(createClient(createFileHttp(PNG_FILE_INFO)), { file_id: FILE_ID, inline: true }, environment);
+  const pngResult: ToolResult = await handleDownloadFile(createClient(createFileHttp(PNG_FILE_INFO)), { file_id: FILE_ID, inline: true }, dependenciesFor(environment));
   assert.equal(pngResult.isError, undefined);
   assert.equal(pngResult.content.length, 2);
   assert.equal('inline_skipped_reason' in parseTextContent(pngResult), false);
   assert.deepEqual(pngResult.content[1], { type: 'image', data: FILE_BYTES.toString('base64'), mimeType: 'image/png' });
 
-  const withoutInlineResult: ToolResult = await handleDownloadFile(createClient(createFileHttp(PNG_FILE_INFO)), { file_id: FILE_ID }, environment);
+  const withoutInlineResult: ToolResult = await handleDownloadFile(createClient(createFileHttp(PNG_FILE_INFO)), { file_id: FILE_ID }, dependenciesFor(environment));
   assert.equal(withoutInlineResult.content.length, 1);
   assert.equal('inline_skipped_reason' in parseTextContent(withoutInlineResult), false);
 
@@ -312,7 +376,7 @@ test('D10: inline returns the text block first and an image block only for small
 
   for (const { description, fileInfo, bytes, expectedReason } of cases) {
     const http = createFileHttp(fileInfo, () => ({ status: 200, body: bytes }));
-    const result: ToolResult = await handleDownloadFile(createClient(http), { file_id: FILE_ID, inline: true }, environment);
+    const result: ToolResult = await handleDownloadFile(createClient(http), { file_id: FILE_ID, inline: true }, dependenciesFor(environment));
     assert.equal(result.isError, undefined, description);
     assert.equal(result.content.length, 1, description);
     const output = parseTextContent(result);
@@ -333,7 +397,7 @@ test('D11: 404 and 403 responses return isError with a clear text', async (t) =>
 
   for (const { description, http, expectedError } of cases) {
     const client = createClient(http);
-    const downloadResult: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID }, environment);
+    const downloadResult: ToolResult = await handleDownloadFile(client, { file_id: FILE_ID }, dependenciesFor(environment));
     assert.equal(downloadResult.isError, true, description);
     assert.equal(parseTextContent(downloadResult).error, expectedError, description);
   }
@@ -341,7 +405,7 @@ test('D11: 404 and 403 responses return isError with a clear text', async (t) =>
   const infoResult: ToolResult = await handleGetFileInfo(createClient(new FakeHttp(() => ({ status: 404 }))), { file_id: FILE_ID });
   assert.equal(infoResult.isError, true);
   assert.equal(parseTextContent(infoResult).error, `File ${FILE_ID} not found or not accessible`);
-  assert.deepEqual(await listPartialFiles(join(environment.temporaryDirectory, DOWNLOAD_DIRECTORY_NAME)), []);
+  assert.deepEqual(await listPartialFiles(environment.downloadDirectory), []);
 });
 
 test('D12: a failing cleanup of the partial file does not replace the original error', async (t) => {
@@ -355,7 +419,7 @@ test('D12: a failing cleanup of the partial file does not replace the original e
   const result: ToolResult = await handleDownloadFile(
     createClient(failingHttp),
     { file_id: FILE_ID },
-    { ...environment, fileSystem: { rm: failingRm, stat, readFile } },
+    { ...dependenciesFor(environment), fileSystem: { rm: failingRm, stat, readFile } },
   );
   assert.equal(failingRm.mock.callCount(), 1);
   assert.equal(result.isError, true);
@@ -371,7 +435,7 @@ test('D13: the actual size is checked before reading, an oversized file is never
   const result: ToolResult = await handleDownloadFile(
     createClient(http),
     { file_id: FILE_ID, inline: true },
-    { ...environment, fileSystem: { rm, stat, readFile: readFileMock } },
+    { ...dependenciesFor(environment), fileSystem: { rm, stat, readFile: readFileMock } },
   );
   assert.equal(result.isError, undefined);
   assert.equal(result.content.length, 1);
@@ -384,17 +448,17 @@ test('D14: the default file name is built from the requested file_id, not from t
   const environment = await createDownloadEnvironment();
   const http = createFileHttp({ ...PDF_FILE_INFO, id: SERVER_FILE_ID });
 
-  const result: ToolResult = await handleDownloadFile(createClient(http), { file_id: FILE_ID }, environment);
+  const result: ToolResult = await handleDownloadFile(createClient(http), { file_id: FILE_ID }, dependenciesFor(environment));
   assert.equal(result.isError, undefined);
-  assert.equal(parseTextContent(result).path, join(environment.temporaryDirectory, DOWNLOAD_DIRECTORY_NAME, `${FILE_ID}_report.pdf`));
+  assert.equal(parseTextContent(result).path, join(environment.downloadDirectory, `${FILE_ID}_report.pdf`));
 
   const unsafeNameHttp = createFileHttp({ ...PDF_FILE_INFO, id: SERVER_FILE_ID, name: '..' });
   const unsafeNameResult: ToolResult = await handleDownloadFile(
     createClient(unsafeNameHttp),
-    { file_id: FILE_ID, output_path: `${environment.cwd}/` },
-    environment,
+    { file_id: FILE_ID, output_path: 'named/' },
+    dependenciesFor(environment),
   );
-  assert.equal(parseTextContent(unsafeNameResult).path, join(environment.cwd, FILE_ID));
+  assert.equal(parseTextContent(unsafeNameResult).path, join(environment.downloadDirectory, 'named', FILE_ID));
 });
 
 test('D15: a failure to read the saved file for inline returns success with inline_skipped_reason', async (t) => {
@@ -407,7 +471,7 @@ test('D15: a failure to read the saved file for inline returns success with inli
   const result: ToolResult = await handleDownloadFile(
     createClient(createFileHttp(PNG_FILE_INFO)),
     { file_id: FILE_ID, inline: true },
-    { ...environment, fileSystem: { rm, stat, readFile: failingReadFile } },
+    { ...dependenciesFor(environment), fileSystem: { rm, stat, readFile: failingReadFile } },
   );
   assert.equal(result.isError, undefined);
   assert.equal(result.content.length, 1);

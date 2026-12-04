@@ -52,7 +52,7 @@ export interface ProgressUpdate {
 
 export interface CallAuthenticationState {
   browserLoginStarted: boolean;
-  /** Последний отправленный прогресс вызова: MCP требует строгого роста между ожиданиями одного вызова */
+  /** Last progress sent for the call: MCP requires strict growth between waits of one call */
   lastReportedProgress?: number;
 }
 
@@ -60,7 +60,7 @@ export interface RequestCallContext {
   readonly interactive: boolean;
   readonly reportProgress?: (update: ProgressUpdate) => void;
   readonly cancellationSignal?: AbortSignal;
-  /** Лог отмены вызова во время ожидания входа */
+  /** Log of call cancellation during the login wait */
   readonly logger?: AuthenticationLogger;
   readonly authenticationState: CallAuthenticationState;
 }
@@ -105,7 +105,7 @@ export function createToolCallContext(options: ToolCallContextOptions): RequestC
     }
   };
   const reportProgress = (update: ProgressUpdate): void => {
-    /* Без транспорта notification() отклоняется, а сбой уведомления не должен ронять ожидание входа */
+    /* Without a transport notification() is rejected, and a notification failure must not crash the login wait */
     try {
       sendProgressNotification({ progressToken, progress: update.progress, message: update.message }).catch(
         handleNotificationFailure,
@@ -122,7 +122,7 @@ export async function awaitWithProgress<Result>(
   callContext: RequestCallContext,
   intervalMilliseconds: number,
   clock: Clock = systemClock,
-  /** Текущее состояние для текста уведомления */
+  /** Current state for the notification text */
   describeStatus: () => string = () => LOGIN_PROGRESS_MESSAGE,
 ): Promise<Result> {
   const { reportProgress, cancellationSignal, logger, authenticationState } = callContext;
@@ -173,7 +173,7 @@ export class StaticTokenProvider implements TokenProvider {
     return this.token;
   }
 
-  /** Статический режим не восстанавливает сессию: клиент бросает прежнюю ошибку 401 */
+  /** Static mode does not restore the session: the client throws the original 401 error */
   async recoverFromUnauthorized(_rejectedToken: string, _callContext: RequestCallContext): Promise<string | undefined> {
     return undefined;
   }
@@ -197,9 +197,9 @@ interface RecoveryAttemptState {
   statusMessage: string;
   startedAtMilliseconds: number;
   interestedCallCount: number;
-  /** Существует только пока идёт установка Chromium */
+  /** Exists only while Chromium is being installed */
   installationAbortController: AbortController | undefined;
-  /** Установка этой попытки отменена, и попытка завершится ошибкой */
+  /** The installation of this attempt is cancelled, and the attempt will end with an error */
   installationCancelled: boolean;
   settled: boolean;
 }
@@ -274,7 +274,7 @@ export class BrowserAuthenticationSession implements TokenProvider {
         );
       }
 
-      /* Завершённая попытка считается отсутствующей, даже если ссылка на неё ещё не обнулена */
+      /* A finished attempt is considered missing, even if the reference to it has not been cleared yet */
       const activeRecovery =
         this.pendingRecovery !== undefined && !this.pendingRecovery.settled ? this.pendingRecovery : undefined;
 
@@ -342,7 +342,7 @@ export class BrowserAuthenticationSession implements TokenProvider {
     const deadlineMilliseconds = attemptState.startedAtMilliseconds + this.timings.loginTimeoutMilliseconds;
     const recovery: PendingRecovery = Object.assign(attemptState, {
       promise: this.recoverAcrossProcesses(rejectedToken, deadlineMilliseconds, attemptState).finally(() => {
-        /* settled выставляется до обнуления ссылки, поэтому вызов, увидевший этот объект позже, к нему не присоединится */
+        /* settled is set before the reference is cleared, so a call that sees this object later will not join it */
         recovery.settled = true;
         if (this.pendingRecovery === recovery) {
           this.pendingRecovery = undefined;
@@ -353,7 +353,7 @@ export class BrowserAuthenticationSession implements TokenProvider {
     return recovery;
   }
 
-  /** Интерес вызова влияет только на установку Chromium: вход в окне после отмены продолжается */
+  /** A call's interest affects only the Chromium installation: login in the window continues after cancellation */
   private registerInterest(recovery: RecoveryAttemptState, callContext: RequestCallContext): void {
     const { cancellationSignal } = callContext;
     if (cancellationSignal?.aborted) {
@@ -392,9 +392,9 @@ export class BrowserAuthenticationSession implements TokenProvider {
   }
 
   /**
-   * Цикл ожидания без лимита итераций. Процесс, заметивший претендента на блокировку, свободную блокировку
-   * больше не захватывает: после двух подряд шагов со свободной блокировкой он возвращает LOGIN_NOT_COMPLETED.
-   * Устаревшую блокировку он по-прежнему берёт через tryBreakStale и тогда открывает окно сам
+   * Wait loop with no iteration limit. A process that has noticed a contender for the lock no longer
+   * acquires a free lock: after two consecutive steps with a free lock it returns LOGIN_NOT_COMPLETED.
+   * It still takes a stale lock via tryBreakStale and then opens the window itself
    */
   private async recoverAcrossProcesses(
     rejectedToken: string | undefined,
@@ -427,7 +427,7 @@ export class BrowserAuthenticationSession implements TokenProvider {
         if (lockHolderObserved) {
           vacantStepsAfterObservation += 1;
           if (vacantStepsAfterObservation >= VACANT_STEPS_BEFORE_LOGIN_NOT_COMPLETED) {
-            /* Держатель пишет токен до снятия блокировки, поэтому повторное чтение закрывает гонку с этой записью */
+            /* The holder writes the token before releasing the lock, so re-reading closes the race with that write */
             const confirmedToken = await this.readNewerToken(rejectedToken);
             if (confirmedToken !== undefined) {
               return confirmedToken;
@@ -486,8 +486,8 @@ export class BrowserAuthenticationSession implements TokenProvider {
   }
 
   /**
-   * Предел продления равен границе полного удержания блокировки держателем при первой загрузке Chromium.
-   * После срока входа шаг держателя ещё читает cookie, проверяет токен и закрывает окно
+   * The renewal limit equals the bound of the holder's full lock hold during the first Chromium load.
+   * After the login deadline the holder's step still reads the cookie, checks the token and closes the window
    */
   private calculateExtensionLimit(firstObservedAtByNonce: Map<string, number>, record: LoginLockRecord): number {
     const firstObservedAtMilliseconds = firstObservedAtByNonce.get(record.nonce) ?? this.clock.now();
@@ -536,7 +536,7 @@ export class BrowserAuthenticationSession implements TokenProvider {
         deadlineMilliseconds: loginDeadlineMilliseconds,
         validateToken: this.validateToken,
       });
-      /* Токен пишется до снятия блокировки: ожидающий после её снятия должен увидеть новый файл */
+      /* The token is written before the lock is released: a waiter must see the new file after it is released */
       await this.tokenStore.writeToken(this.siteUrl, token);
       this.logger(SESSION_TOKEN_SAVED_MESSAGE);
       return token;
@@ -567,7 +567,7 @@ export class BrowserAuthenticationSession implements TokenProvider {
         temporaryRootDirectory: installationTemporaryDirectory,
         cancellationSignal: installationAbortController.signal,
         onProgress: (progress) => {
-          /* Маленький архив после Chromium назван явно, иначе его 0% выглядит как перезапуск загрузки Chromium */
+          /* The small archive after Chromium is named explicitly, otherwise its 0% would look like a restart of the Chromium download */
           const componentPrefix =
             progress.componentName === CHROMIUM_DOWNLOAD_COMPONENT_NAME ? '' : `${progress.componentName} `;
           recovery.statusMessage = `${BROWSER_INSTALLATION_PROGRESS_MESSAGE}: ${componentPrefix}${progress.percent}% of ${progress.totalSizeDescription}`;
@@ -584,7 +584,7 @@ export class BrowserAuthenticationSession implements TokenProvider {
       );
 
       while (true) {
-        /* Сон отменяется сразу после гонки, чтобы завершившаяся установка не оставляла таймер интервала */
+        /* The sleep is cancelled right after the race, so a finished installation does not leave an interval timer */
         const sleepController = new AbortController();
         let raceResult: InstallationOutcome | undefined;
         try {
@@ -618,7 +618,7 @@ export class BrowserAuthenticationSession implements TokenProvider {
         throw installationOutcome.error;
       }
     } finally {
-      /* Блокировка не снимается при живом установщике: неожиданный выход сначала завершает установку */
+      /* The lock is not released while the installer is alive: an unexpected exit first terminates the installation */
       if (installationOutcomePromise !== undefined && !installationSettled) {
         if (!installationAbortController.signal.aborted) {
           installationAbortController.abort(INSTALLATION_ABORT_REASONS.CANCELLED);
@@ -631,7 +631,7 @@ export class BrowserAuthenticationSession implements TokenProvider {
       }
     }
 
-    /* Граница удержания после установки считается от этого обновления */
+    /* The post-installation hold bound is counted from this update */
     if ((await heldLock.renew()) !== 'renewed') {
       throw new MattermostAuthenticationError(
         AUTHENTICATION_ERROR_CODES.LOGIN_NOT_COMPLETED,
@@ -670,7 +670,7 @@ export function createTokenValidator(
   const currentUserUrl = `${apiBaseUrl.replace(TRAILING_SLASHES_PATTERN, '')}${CURRENT_USER_API_PATH}`;
   return async (candidateToken) => {
     try {
-      /* Без редиректов: иначе 200 от страницы входа или прокси по адресу редиректа сошёл бы за валидный токен */
+      /* No redirects: otherwise a 200 from a login page or proxy at the redirect address would pass for a valid token */
       const response = await fetchImplementation(currentUserUrl, {
         method: HTTP_GET_METHOD,
         headers: { [AUTHORIZATION_HEADER_NAME]: `${BEARER_TOKEN_PREFIX}${candidateToken}` },
@@ -688,7 +688,7 @@ export function createTokenValidator(
       }
       return { kind: 'unavailable', statusDescription };
     } catch (error) {
-      /* Только имя ошибки: текст исключения HTTP-клиента может содержать заголовки запроса */
+      /* Error name only: the HTTP client exception text may contain request headers */
       const errorName = error instanceof Error ? error.name : UNKNOWN_ERROR_NAME;
       return { kind: 'unavailable', statusDescription: errorName };
     }
@@ -704,7 +704,7 @@ export interface TokenProviderOverrides {
   clock?: Clock;
 }
 
-/** Создание провайдера не обращается к диску и не запускает процессов */
+/** Creating the provider does not touch the disk and does not start processes */
 export function createTokenProvider(
   config: Config,
   fetchImplementation: HttpFetch,

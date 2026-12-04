@@ -66,7 +66,7 @@ import {
 import { ensurePrivateDirectory } from './stateFiles.js';
 
 export interface BrowserInstallationProgress {
-  /** Архив, который скачивается сейчас: Chromium, FFmpeg или Browser component */
+  /** The archive being downloaded now: Chromium, FFmpeg or Browser component */
   componentName: string;
   percent: number;
   totalSizeDescription: string;
@@ -82,7 +82,7 @@ export function parseInstallationProgressLine(
   return { percent: Number(match[1]), totalSizeDescription: match[2] };
 }
 
-/** Имя архива из строки начала загрузки или undefined для остального вывода */
+/** Archive name from a download start line, or undefined for other output */
 export function parseDownloadComponentName(line: string): string | undefined {
   if (!INSTALLATION_DOWNLOAD_START_PATTERN.test(line)) {
     return undefined;
@@ -96,10 +96,10 @@ export type ResolveModulePath = (specifier: string, fromPath: string) => string;
 const resolveModulePathWithRequire: ResolveModulePath = (specifier, fromPath) =>
   createRequire(fromPath).resolve(specifier);
 
-/** Путь к cli.js только вычисляется: модуль playwright-core в процессе сервера не импортируется */
+/** The path to cli.js is only computed: the playwright-core module is not imported in the server process */
 export function resolvePlaywrightCliPath(resolveModulePath: ResolveModulePath = resolveModulePathWithRequire): string {
   const playwrightPackageJsonPath = resolveModulePath(PLAYWRIGHT_PACKAGE_JSON_SPECIFIER, import.meta.url);
-  /* Разрешение от пакета playwright находит playwright-core и при вложенной установке node_modules */
+  /* Resolution from the playwright package finds playwright-core even with a nested node_modules installation */
   const corePackageJsonPath = resolveModulePath(PLAYWRIGHT_CORE_PACKAGE_JSON_SPECIFIER, playwrightPackageJsonPath);
   return join(dirname(corePackageJsonPath), PLAYWRIGHT_CLI_FILE_NAME);
 }
@@ -109,7 +109,7 @@ export function buildInstallationEnvironment(
   temporaryDirectory: string,
   environment: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
-  /* os.tmpdir() в POSIX читает TMPDIR первым, поэтому частичный архив остаётся внутри папки состояния */
+  /* os.tmpdir() on POSIX reads TMPDIR first, so a partial archive stays inside the state folder */
   return {
     ...environment,
     [PLAYWRIGHT_BROWSERS_PATH_VARIABLE]: browsersDirectory,
@@ -122,8 +122,8 @@ export function redactUrlCredentials(text: string): string {
 }
 
 /**
- * Убирает userinfo прокси из окружения установщика: в выводе адрес прокси может быть без схемы или с символами,
- * на которых регулярка не сработает. Заменяется userinfo вместе с @, чтобы короткое имя не портило остальной текст
+ * Strips proxy userinfo from the installer environment: in the output the proxy address may lack a scheme or contain characters
+ * on which the regex fails. The userinfo is replaced together with @, so a short name does not corrupt the rest of the text
  */
 export function redactProxyCredentials(text: string, environment: NodeJS.ProcessEnv): string {
   let redactedText = text;
@@ -173,7 +173,7 @@ function isDetailLine(line: string): boolean {
   );
 }
 
-/** Код из блока свойств util.inspect, который идёт за строкой заголовка ошибки до следующей ошибки */
+/** Code from the util.inspect property block that follows the error header line up to the next error */
 function findInspectedErrorCode(lines: readonly string[], errorHeaderIndex: number): string | undefined {
   for (let index = errorHeaderIndex + 1; index < lines.length; index += 1) {
     if (ERROR_HEADER_LINE_PATTERN.test(lines[index])) {
@@ -195,9 +195,9 @@ export function extractInstallationFailureReason(
   const summary = failureMarkerIndex === -1 ? '' : cleanOutputLines(output.stdoutLines.slice(failureMarkerIndex + 1));
 
   /*
-   * Подробную ошибку сети или распаковки внук установщика пишет в stderr через console.error:
-   * после стека идёт блок свойств { errno, code, syscall }, поэтому заголовок ошибки важнее последней строки.
-   * Рамка WARNING про npx пропускается.
+   * The installer's grandchild writes the detailed network or unpacking error to stderr via console.error:
+   * the property block { errno, code, syscall } follows the stack, so the error header matters more than the last line.
+   * The npx WARNING frame is skipped.
    */
   const errorHeaderIndex = findLastLineIndex(output.stderrLines, (line) => ERROR_HEADER_LINE_PATTERN.test(line));
   const detailIndex = errorHeaderIndex === -1 ? findLastLineIndex(output.stderrLines, isDetailLine) : errorHeaderIndex;
@@ -223,7 +223,7 @@ export interface InstallationChildProcess {
   kill(signal: NodeJS.Signals): boolean;
   once(event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
   once(event: 'close', listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
-  /** on, а не once: error может прийти повторно, например после неудачного kill */
+  /** on, not once: error may arrive again, for example after a failed kill */
   on(event: 'error', listener: (error: Error) => void): unknown;
   removeListener(event: 'error', listener: (error: Error) => void): unknown;
 }
@@ -243,7 +243,7 @@ export interface BrowserInstallationRequest {
   browsersDirectory: string;
   /** StatePaths.installationTemporaryDirectory */
   temporaryRootDirectory: string;
-  /** reason сигнала: INSTALLATION_ABORT_REASONS.CANCELLED или LOCK_LOST */
+  /** reason of the signal: INSTALLATION_ABORT_REASONS.CANCELLED or LOCK_LOST */
   cancellationSignal: AbortSignal;
   onProgress(progress: BrowserInstallationProgress): void;
 }
@@ -254,7 +254,7 @@ export interface BrowserInstallerDependencies {
   timings: Pick<AuthenticationTimings, 'browserInstallationTimeoutMilliseconds' | 'installationTerminationGraceMilliseconds'>;
   logger: AuthenticationLogger;
   clock?: Clock;
-  /** По умолчанию адаптер над child_process.spawn */
+  /** By default an adapter over child_process.spawn */
   spawnProcess?: SpawnInstallationProcess;
   resolveCliPath?: () => string;
   environment?: NodeJS.ProcessEnv;
@@ -265,7 +265,7 @@ export interface BrowserInstallerDependencies {
 type InstallationChildProcessEvent = typeof PROCESS_EXIT_EVENT | typeof CLOSE_EVENT;
 type InstallationChildProcessEndListener = (code: number | null, signal: NodeJS.Signals | null) => void;
 
-/** Явный адаптер: у ChildProcess поле pid объявлено необязательным, а интерфейс установщика требует поле со значением number | undefined */
+/** Explicit adapter: ChildProcess declares the pid field as optional, while the installer interface requires a field of type number | undefined */
 class SpawnedInstallationProcess implements InstallationChildProcess {
   constructor(private readonly child: ChildProcessByStdio<null, Readable, Readable>) {}
 
@@ -317,7 +317,7 @@ class OutputLineBuffer {
     const parts = this.pendingText.split('\n');
     this.pendingText = parts.pop() ?? '';
     if (this.pendingText.length > INSTALLATION_PENDING_OUTPUT_CHARACTER_LIMIT) {
-      /* Для прогресса и причины ошибки важен конец строки */
+      /* The end of the line matters for progress and the error reason */
       this.pendingText = this.pendingText.slice(-INSTALLATION_PENDING_OUTPUT_CHARACTER_LIMIT);
     }
     for (const part of parts) {
@@ -349,7 +349,7 @@ function readLines(stream: NodeJS.ReadableStream, buffer: OutputLineBuffer): voi
   stream.on(END_EVENT, () => buffer.flush());
 }
 
-/** У ошибки запуска Node syscall равен spawn и имени файла, например spawn /usr/bin/node */
+/** For a Node spawn error, syscall equals spawn plus the file name, for example spawn /usr/bin/node */
 function isSpawnError(error: Error): boolean {
   return 'syscall' in error && typeof error.syscall === 'string' && SPAWN_SYSTEM_CALL_PATTERN.test(error.syscall);
 }
@@ -372,12 +372,12 @@ export function createBrowserInstaller(dependencies: BrowserInstallerDependencie
   const createInstallationError = (description: string) =>
     new MattermostAuthenticationError(AUTHENTICATION_ERROR_CODES.BROWSER_INSTALLATION_FAILED, description);
 
-  /* Исключение в обработчике события потока или процесса промис не ловит, и оно завершило бы сервер */
+  /* A promise does not catch an exception in a stream or process event handler, and it would crash the server */
   const logFromEventHandler = (message: string): void => {
     try {
       logger(message);
     } catch {
-      /* журнал недоступен, установка продолжается */
+      /* log unavailable, installation continues */
     }
   };
 
@@ -401,15 +401,15 @@ export function createBrowserInstaller(dependencies: BrowserInstallerDependencie
     let temporaryDirectory: string;
     let preparedDirectoryDescription = `browsers directory ${browsersDirectory}`;
     try {
-      /* Playwright создаёт папку сборок без явного режима, а подпапки внутри 0700 уже недоступны другим */
+      /* Playwright creates the builds folder without an explicit mode, and subfolders inside at 0700 are already inaccessible to others */
       await ensurePrivateDirectory(browsersDirectory);
       preparedDirectoryDescription = `installer temporary directory ${temporaryRootDirectory}`;
       await ensurePrivateDirectory(temporaryRootDirectory);
-      /* Одновременно установщик запускает только держатель login.lock, поэтому здесь только остатки после SIGKILL */
+      /* Only the login.lock holder runs the installer at a time, so here there are only leftovers after SIGKILL */
       const leftoverNames = (await readdir(temporaryRootDirectory)).filter((name) =>
         name.startsWith(INSTALLATION_TEMPORARY_DIRECTORY_PREFIX),
       );
-      /* Неудаляемый остаток не должен навсегда блокировать установку: новая папка всё равно уникальна */
+      /* An undeletable leftover must not block installation forever: a new folder is unique anyway */
       await Promise.all(
         leftoverNames.map(async (name) => {
           try {
@@ -422,7 +422,7 @@ export function createBrowserInstaller(dependencies: BrowserInstallerDependencie
       temporaryDirectory = join(temporaryRootDirectory, `${INSTALLATION_TEMPORARY_DIRECTORY_PREFIX}${randomUUID()}`);
       await mkdir(temporaryDirectory, { mode: PRIVATE_DIRECTORY_MODE });
     } catch (error) {
-      /* Symlink или чужая папка не исправляются ручной установкой, поэтому STATE_DIRECTORY_UNSAFE идёт как есть */
+      /* A symlink or a foreign folder is not fixed by a manual installation, so STATE_DIRECTORY_UNSAFE goes as is */
       if (error instanceof MattermostAuthenticationError) {
         throw error;
       }
@@ -438,7 +438,7 @@ export function createBrowserInstaller(dependencies: BrowserInstallerDependencie
     const exitController = new AbortController();
     const closeController = new AbortController();
     const removeListeners: Array<() => void> = [];
-    /* Нужны, пока жив дочерний процесс: при истёкшем завершении снимаются по его событию exit */
+    /* Needed while the child process is alive: if the exit wait expires, they are removed on its exit event */
     const removeChildLifetimeListeners: Array<() => void> = [];
     let installerOutcome: InstallerOutcome | undefined;
 
@@ -449,7 +449,7 @@ export function createBrowserInstaller(dependencies: BrowserInstallerDependencie
 
       logger(`Chromium installation started (Playwright ${PINNED_PLAYWRIGHT_VERSION}, ${browsersDirectory})`);
       const startedAtMilliseconds = clock.now();
-      /* Playwright скачивает Chromium и FFmpeg подряд, и прогресс второго архива снова начинается с 0% */
+      /* Playwright downloads Chromium and FFmpeg in sequence, and the second archive's progress starts again at 0% */
       let currentComponentName = UNKNOWN_DOWNLOAD_COMPONENT_NAME;
       let lastProgress: BrowserInstallationProgress | undefined;
       const handleStdoutLine = (line: string): void => {
@@ -509,11 +509,11 @@ export function createBrowserInstaller(dependencies: BrowserInstallerDependencie
           try {
             child.kill(signal);
           } catch {
-            /* процесс уже завершён */
+            /* process already ended */
           }
         };
 
-        /* Синхронный и никогда не бросает: исключение отменило бы следующие обработчики exit, среди них Playwright */
+        /* Synchronous and never throws: an exception would cancel the following exit handlers, Playwright among them */
         const terminateInstallerOnExit = (): void => killChild(INSTALLER_KILL_SIGNAL);
         processEvents.on(PROCESS_EXIT_EVENT, terminateInstallerOnExit);
         removeChildLifetimeListeners.push(() =>
@@ -542,7 +542,7 @@ export function createBrowserInstaller(dependencies: BrowserInstallerDependencie
           })();
         };
 
-        /* Интервал, а не sleep без сигнала: незавершённый таймер держал бы процесс после установки */
+        /* An interval, not a signal-less sleep: an unfinished timer would hold the process after installation */
         deadlineHandle = clock.setInterval(
           () => terminate(`timed out after ${toSeconds(timings.browserInstallationTimeoutMilliseconds)} s`),
           timings.browserInstallationTimeoutMilliseconds,
@@ -554,7 +554,7 @@ export function createBrowserInstaller(dependencies: BrowserInstallerDependencie
 
         const handleError = (error: Error): void => {
           const errorCode = getErrorCode(error) ?? UNKNOWN_ERROR_CODE;
-          /* Событием error приходит и ошибка kill у работающего процесса, запуск она не отменяет */
+          /* An error event also carries a kill error of a running process, it does not cancel the launch */
           if (!firstErrorHandled && !exitReceived && isSpawnError(error)) {
             firstErrorHandled = true;
             finish({ kind: 'start-failed', errorCode });
@@ -575,7 +575,7 @@ export function createBrowserInstaller(dependencies: BrowserInstallerDependencie
               removeListener();
             }
           }
-          /* Поток может держать внук установщика, поэтому close ждётся не дольше паузы завершения */
+          /* The installer's grandchild may hold the stream, so close is awaited no longer than the termination pause */
           void clock
             .sleep(timings.installationTerminationGraceMilliseconds, closeController.signal)
             .then(() => finish({ kind: 'exited', code, signal }));
@@ -617,7 +617,7 @@ export function createBrowserInstaller(dependencies: BrowserInstallerDependencie
       for (const removeListener of removeListeners) {
         removeListener();
       }
-      /* После истёкшего завершения процесс может быть жив: SIGKILL при выходе сервера ещё нужен */
+      /* After the exit wait expires the process may be alive: SIGKILL on server exit is still needed */
       if (installerOutcome?.kind !== 'termination-expired') {
         for (const removeListener of removeChildLifetimeListeners) {
           removeListener();

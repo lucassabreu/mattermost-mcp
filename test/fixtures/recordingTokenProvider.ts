@@ -13,7 +13,7 @@ export interface TokenProviderCall {
 
 export type RecoverFromUnauthorized = (callContext: RequestCallContext) => Promise<string | undefined>;
 
-/** Провайдер токена, который записывает контекст каждого вызова по порядку */
+/** Token provider that records the context of every call in order */
 export class RecordingTokenProvider implements TokenProvider {
   readonly calls: TokenProviderCall[] = [];
 

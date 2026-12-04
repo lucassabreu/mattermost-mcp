@@ -1,6 +1,6 @@
 /**
- * Держатель login.lock во время установки Chromium: настоящий установщик запускает фейковый cli.js в режиме hang.
- * Печатает строку installing, когда фейковый cli.js записал свой PID, и ждёт сигнала от теста.
+ * Holder of login.lock during the Chromium installation: the real installer runs the fake cli.js in hang mode.
+ * Prints an installing line when the fake cli.js has written its PID, and waits for a signal from the test.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +61,7 @@ function readFakeCliProcessId(): string | undefined {
   }
 }
 
-/* Файл с PID создаётся до записи содержимого, поэтому строка печатается только после полного PID */
+/* The PID file is created before its content is written, so the line is printed only after the full PID */
 const processIdPollHandle = setInterval(() => {
   if (readFakeCliProcessId() !== undefined) {
     clearInterval(processIdPollHandle);

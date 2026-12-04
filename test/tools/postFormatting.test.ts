@@ -13,8 +13,8 @@ import { RecordingTokenProvider } from '../fixtures/recordingTokenProvider.js';
 const MATTERMOST_URL = 'https://chat.example.test/api/v4';
 const CONFIG: Config = { mattermostUrl: MATTERMOST_URL, token: '', teamId: 'team-test' };
 const SESSION_TOKEN = 'session-secret-token-0001';
-const CHANNEL_ID = 'channel-1';
-const ROOT_POST_ID = 'post-root';
+const CHANNEL_ID = 'channel1000000000000000000';
+const ROOT_POST_ID = 'postroot000000000000000000';
 const REPLY_POST_ID = 'post-reply';
 const PLAIN_POST_ID = 'post-plain';
 const IMAGE_FILE: FileInfo = {

@@ -5,7 +5,7 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { tools } from "./tools/index.js";
+import { getTools } from "./tools/index.js";
 import { startAndRegisterTopicMonitor } from "./tools/monitoring.js";
 import { createCallToolHandler } from "./callToolHandler.js";
 import { MattermostClient } from "./client.js";
@@ -52,9 +52,15 @@ async function main() {
     process.exit(1);
   }
   
+  if (config.readOnly) {
+    console.error("Read-only mode: tools that change Mattermost are disabled");
+  }
+
   // Initialize and start topic monitor if enabled
   let topicMonitor: TopicMonitor | null = null;
-  if (config.monitoring?.enabled) {
+  if (config.readOnly && config.monitoring?.enabled) {
+    console.error("Topic monitoring is disabled in read-only mode because it posts notifications");
+  } else if (config.monitoring?.enabled) {
     try {
       console.error("Initializing topic monitor...");
       topicMonitor = new TopicMonitor(client, config.monitoring);
@@ -68,7 +74,7 @@ async function main() {
     console.error("Topic monitoring is disabled in configuration");
   }
 
-  /* Окно Chromium может быть открыто во время вызова: сервер завершается по SIGTERM и SIGHUP, а обработчик exit Playwright закрывает браузер */
+  /* A Chromium window may be open during a call: the server exits on SIGTERM and SIGHUP, and the Playwright exit handler closes the browser */
   if (client.authenticationMode === AUTHENTICATION_MODES.BROWSER) {
     installProcessShutdownHandlers(() => {
       console.error(SERVER_SHUTDOWN_MESSAGE);
@@ -93,7 +99,7 @@ async function main() {
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     console.error("Received ListToolsRequest");
     return {
-      tools,
+      tools: getTools(config.readOnly === true),
     };
   });
 

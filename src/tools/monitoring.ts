@@ -6,7 +6,7 @@ import { AUTHENTICATION_MODES } from "../authentication/constants.js";
 
 // Global reference to the TopicMonitor instance
 let topicMonitorInstance: TopicMonitor | null = null;
-/* Запуск браузерного режима, общий для параллельных вызовов инструмента; после ошибки сбрасывается */
+/* Browser mode startup shared by parallel tool calls; reset after an error */
 let browserModeStart: Promise<TopicMonitor> | null = null;
 
 // Set the TopicMonitor instance
@@ -15,9 +15,9 @@ export function setTopicMonitorInstance(instance: TopicMonitor): void {
 }
 
 /**
- * Запускает монитор и регистрирует его для инструмента. Статический режим регистрирует экземпляр до start, как в 1.1.2.
- * Браузерный режим регистрирует только после успешного start: без токена start отклоняется, и инструмент создаст монитор после входа
- * @returns монитор, зарегистрированный для инструмента
+ * Starts the monitor and registers it for the tool. Static mode registers the instance before start, as in 1.1.2.
+ * Browser mode registers only after a successful start: without a token start is rejected, and the tool will create the monitor after login
+ * @returns the monitor registered for the tool
  */
 export async function startAndRegisterTopicMonitor(
   topicMonitor: TopicMonitor,
@@ -62,7 +62,7 @@ export async function handleRunMonitoring(
   loadMonitoringConfig: () => MonitoringConfig | undefined = () => loadConfig().monitoring,
 ) {
   try {
-    /* Монитор всегда фоновый, поэтому вход через окно возможен только здесь, в контексте вызова инструмента. Вход идёт после проверки конфигурации, чтобы выключенный мониторинг не открывал окно */
+    /* The monitor is always in the background, so window login is possible only here, in the tool call context. Login happens after the config check, so that disabled monitoring does not open a window */
     const browserMode = client.authenticationMode === AUTHENTICATION_MODES.BROWSER;
     let topicMonitor = topicMonitorInstance;
 

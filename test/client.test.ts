@@ -130,7 +130,7 @@ interface PublicMethodCall {
   name: string;
   call: (client: MattermostClient) => Promise<unknown>;
   expectedRequests: Array<Pick<FakeHttpRecord, 'method' | 'url' | 'body'>>;
-  /** Текст ошибки, когда последний запрос метода получил 500 с телом SERVER_ERROR_BODY: у методов 1.1.2 это их текст из git show 3c6dd0d:src/client.ts, у новых методов текст в том же формате */
+  /** Error text when the method's last request got a 500 with body SERVER_ERROR_BODY: for the 1.1.2 methods it is their text from git show 3c6dd0d:src/client.ts, for new methods the text has the same format */
   serverErrorMessage: string;
 }
 
@@ -488,7 +488,7 @@ test('C6: two call views that get 401 at the same time share one browser sign-in
     (record) => record.url === `${MATTERMOST_URL}/users/me` && record.authorization === `Bearer ${EXPIRED_TOKEN}`,
   );
   assert.equal(rejectedRequests.length, 2);
-  /* Редиректы выключены только у проверки токена из окна входа, запросы клиента идут как в 1.1.2 */
+  /* Redirects are disabled only for the token check from the login window, client requests go as in 1.1.2 */
   const validationRequests = http.records.filter((record) => record.redirect === 'manual');
   assert.equal(validationRequests.length, 1);
   assert.equal(validationRequests[0].url, `${MATTERMOST_URL}/users/me`);

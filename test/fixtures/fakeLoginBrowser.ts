@@ -7,20 +7,20 @@ import type {
 } from '../../src/authentication/browserLogin.js';
 import { CLOSE_EVENT, LOGIN_PAGE_WAIT_CONDITION } from '../../src/authentication/constants.js';
 
-/** Шаг сценария cookie: список cookie или чтение, которое никогда не завершается */
+/** Cookie scenario step: a cookie list or a read that never completes */
 export type FakeCookieStep = LoginBrowserCookie[] | 'never-resolves';
 
 export interface FakeLoginBrowserContextOptions {
-  /** Сценарий по номеру чтения; последний шаг повторяется */
+  /** Scenario by read number; the last step repeats */
   cookieSteps?: FakeCookieStep[];
   gotoNeverResolves?: boolean;
   closeNeverResolves?: boolean;
-  /** Контекст открывается без окна, страницу создаёт newPage */
+  /** The context opens without a window, newPage creates the page */
   withoutInitialPage?: boolean;
   newPageNeverResolves?: boolean;
-  /** newPage отклоняется этой ошибкой */
+  /** newPage rejects with this error */
   newPageError?: Error;
-  /** Часы для журнала времени чтений cookie */
+  /** Clock for the cookie read time log */
   now?: () => number;
 }
 
@@ -45,7 +45,7 @@ export class FakeLoginBrowserContext implements LoginBrowserContext {
   closeCalls = 0;
   newPageCalls = 0;
   private openPages: FakeLoginBrowserPage[];
-  /** Сценарий можно менять по ходу теста */
+  /** The scenario can be changed during the test */
   readonly cookieSteps: FakeCookieStep[];
   private readonly closeListeners: Array<() => void> = [];
 
@@ -99,12 +99,12 @@ export class FakeLoginBrowserContext implements LoginBrowserContext {
     return this.options.closeNeverResolves ? neverResolves() : Promise.resolve();
   }
 
-  /** Закрыто последнее окно, а процесс Chromium жив, как на macOS */
+  /** The last window is closed while the Chromium process is alive, like on macOS */
   closeLastWindow(): void {
     this.openPages = [];
   }
 
-  /** Контекст закрыт или браузер вышел */
+  /** The context is closed or the browser exited */
   emitClose(): void {
     this.openPages = [];
     for (const listener of this.closeListeners) {
@@ -127,7 +127,7 @@ export class FakeLoginBrowserLauncher implements LoginBrowserLauncher {
     this.executablePath = options.executablePath ?? '/fake/browsers/chromium-1243/chrome';
   }
 
-  /** Флаг выставляет фейковый установщик после успешной установки */
+  /** The fake installer sets the flag after a successful installation */
   markInstalled(): void {
     this.installed = true;
   }

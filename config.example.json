@@ -2,6 +2,8 @@
   "mattermostUrl": "https://your-mattermost-instance.com/api/v4",
   "token": "your-mattermost-token",
   "teamId": "your-team-id",
+  "readOnly": false,
+  "downloadDirectory": "~/Downloads/mattermost",
   "monitoring": {
     "enabled": false,
     "schedule": "*/15 * * * *",

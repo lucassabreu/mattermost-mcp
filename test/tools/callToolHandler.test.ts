@@ -16,7 +16,7 @@ const LIST_CHANNELS_TOOL_NAME = 'mattermost_list_channels';
 const PROGRESS_TOKEN = 'progress-token-1';
 const PROGRESS_UPDATE: ProgressUpdate = { progress: 3, message: 'Waiting for Mattermost sign-in in the browser window (3 s)' };
 
-/** Провайдер браузерного режима: запоминает контекст вызова и сообщает прогресс, как ожидание входа */
+/** Browser-mode provider: remembers the call context and reports progress, like waiting for login */
 class ProgressReportingTokenProvider implements TokenProvider {
   readonly mode: AuthenticationMode = AUTHENTICATION_MODES.BROWSER;
   readonly callContexts: RequestCallContext[] = [];

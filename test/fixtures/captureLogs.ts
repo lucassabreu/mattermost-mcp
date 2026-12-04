@@ -4,7 +4,7 @@ import type { AuthenticationLogger } from '../../src/authentication/runtime.js';
 export interface LogCapture {
   readonly messages: string[];
   readonly logger: AuthenticationLogger;
-  /** Число строк, содержащих фрагмент */
+  /** Number of lines containing the fragment */
   count(fragment: string): number;
   includes(fragment: string): boolean;
 }
@@ -29,7 +29,7 @@ export function assertNoSecrets(lines: readonly string[], secrets: readonly stri
   }
 }
 
-/** Фрагменты встречаются в строках лога в заданном порядке, между ними допускаются другие строки */
+/** The fragments appear in the log lines in the given order, other lines may appear between them */
 export function assertOrderedFragments(lines: readonly string[], fragments: readonly string[]): void {
   let lineIndex = 0;
   for (const fragment of fragments) {
