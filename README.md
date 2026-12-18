@@ -358,6 +358,8 @@ The first tool call opens the sign-in window and, on the first sign-in, download
 
 Posts with attachments in `mattermost_get_channel_history` and `mattermost_get_thread_replies` (including `root_post`) include `file_ids` and `files` (`id`, `name`, `extension`, `size`, `mime_type`, and `width`/`height` for images). Posts without attachments have neither field.
 
+`mattermost_get_channel_history`, `mattermost_get_post` and `mattermost_get_thread_replies` also accept `include_attachments` (boolean, default `false`). When `true`, posts from bots/webhooks that have message attachments (`props.attachments`) get an `attachments` array with `fallback`, `color`, `pretext`, `author_name`, `title`, `title_link`, `text`, `fields` (`title`, `value`, `short`), `image_url`, `thumb_url` and `footer`. Actions and integration data are omitted. Without the flag, `attachments` is never returned.
+
 `mattermost_edit_post` takes `post_id` and `message`. Mattermost marks an edited post as "Edited" for everyone in the channel. Only the post author or a user with permission to edit others' posts can edit it: a 403 returns the server text with that hint, and other errors (for example 400 when the edit time limit has passed) return the server text as is. Both tools reject a `post_id` that is not a 26-character Mattermost id before sending any request.
 
 ### File Tools

@@ -11,7 +11,7 @@ import {
 } from "../types.js";
 import { createErrorResult } from "./errorResult.js";
 import { INVALID_EMOJI_NAME_MESSAGE, findInvalidIdField, isValidEmojiName, isValidMattermostId } from "./mattermostId.js";
-import { formatPostAttachments } from "./postFormatting.js";
+import { formatPostAttachments, formatMessageAttachments } from "./postFormatting.js";
 
 export const INVALID_POST_ID_MESSAGE = "Invalid post_id: expected a 26-character Mattermost id";
 export const INVALID_MESSAGE_MESSAGE = "Invalid message: expected a string";
@@ -104,6 +104,11 @@ export const getThreadRepliesTool: Tool = {
       post_id: {
         type: "string",
         description: "The ID of the parent message",
+      },
+      include_attachments: {
+        type: "boolean",
+        description: "Include message attachments (bots/webhooks: title, text, fields, etc.) from props.attachments as `attachments`. Default false; can be large.",
+        default: false,
       },
     },
     required: ["channel_id", "post_id"],
@@ -253,9 +258,12 @@ export async function handleGetThreadReplies(
   client: MattermostClient,
   args: GetThreadRepliesArgs
 ) {
-  const { post_id } = args;
+  const { post_id, include_attachments = false } = args;
   if (!isValidMattermostId(post_id)) {
     return createErrorResult(INVALID_POST_ID_MESSAGE);
+  }
+  if (typeof include_attachments !== "boolean") {
+    return createErrorResult("Invalid include_attachments: expected a boolean");
   }
 
   try {
@@ -271,6 +279,7 @@ export async function handleGetThreadReplies(
         create_at: new Date(post.create_at).toISOString(),
         root_id: post.root_id || null,
         ...formatPostAttachments(post),
+        ...(include_attachments ? formatMessageAttachments(post) : {}),
       };
     });
     
@@ -286,6 +295,7 @@ export async function handleGetThreadReplies(
               message: response.posts[post_id].message,
               create_at: new Date(response.posts[post_id].create_at).toISOString(),
               ...formatPostAttachments(response.posts[post_id]),
+              ...(include_attachments ? formatMessageAttachments(response.posts[post_id]) : {}),
             } : null,
           }, null, 2),
         },
@@ -316,6 +326,11 @@ export const getPostTool: Tool = {
       post_id: {
         type: "string",
         description: "The ID of the message",
+      },
+      include_attachments: {
+        type: "boolean",
+        description: "Include message attachments (bots/webhooks: title, text, fields, etc.) from props.attachments as `attachments`. Default false; can be large.",
+        default: false,
       },
     },
     required: ["post_id"],
@@ -366,9 +381,12 @@ export async function handleGetPost(
   client: MattermostClient,
   args: GetPostArgs
 ) {
-  const { post_id } = args;
+  const { post_id, include_attachments = false } = args;
   if (!isValidMattermostId(post_id)) {
     return createErrorResult(INVALID_POST_ID_MESSAGE);
+  }
+  if (typeof include_attachments !== "boolean") {
+    return createErrorResult("Invalid include_attachments: expected a boolean");
   }
 
   try {
@@ -387,6 +405,7 @@ export async function handleGetPost(
             edit_at: formatOptionalTimestamp(post.edit_at),
             root_id: post.root_id || null,
             ...formatPostAttachments(post),
+            ...(include_attachments ? formatMessageAttachments(post) : {}),
           }, null, 2),
         },
       ],
