@@ -32,11 +32,13 @@ export interface GetChannelHistoryArgs {
   before_date?: string;
   before_post_id?: string;
   after_post_id?: string;
+  include_attachments?: boolean;
 }
 
 export interface GetThreadRepliesArgs {
   channel_id: string;
   post_id: string;
+  include_attachments?: boolean;
 }
 
 export interface GetUsersArgs {
@@ -61,6 +63,7 @@ export interface DownloadFileArgs {
 
 export interface GetPostArgs {
   post_id: string;
+  include_attachments?: boolean;
 }
 
 export interface EditPostArgs {
@@ -114,6 +117,22 @@ export interface FileInfo {
   height?: number;
   post_id?: string;
   create_at?: number;
+}
+
+/** Message attachment (bots/webhooks), found in post.props.attachments */
+export interface MessageAttachment {
+  fallback?: string;
+  color?: string;
+  pretext?: string;
+  author_name?: string;
+  title?: string;
+  title_link?: string;
+  text?: string;
+  fields?: { title?: string; value?: unknown; short?: boolean }[];
+  image_url?: string;
+  thumb_url?: string;
+  footer?: string;
+  [key: string]: unknown;
 }
 
 export interface PostMetadata {

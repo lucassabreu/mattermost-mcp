@@ -4,8 +4,8 @@ import { AUTHENTICATION_MODES } from '../../src/authentication/constants.js';
 import { MattermostClient } from '../../src/client.js';
 import type { Config } from '../../src/config.js';
 import { handleGetChannelHistory } from '../../src/tools/channels.js';
-import { handleGetThreadReplies } from '../../src/tools/messages.js';
-import { formatPostAttachments } from '../../src/tools/postFormatting.js';
+import { handleGetPost, handleGetThreadReplies } from '../../src/tools/messages.js';
+import { formatMessageAttachments, formatPostAttachments } from '../../src/tools/postFormatting.js';
 import type { FileInfo, Post, PostsResponse } from '../../src/types.js';
 import { FakeHttp } from '../fixtures/fakeHttp.js';
 import { RecordingTokenProvider } from '../fixtures/recordingTokenProvider.js';
@@ -122,4 +122,72 @@ test('A3: thread replies and root_post show attachments', async (t) => {
   assert.equal('file_ids' in output.posts[2], false);
   assert.equal('files' in output.posts[2], false);
   assert.equal(http.records[0].url, `${MATTERMOST_URL}/posts/${ROOT_POST_ID}/thread`);
+});
+
+const BOT_POST = createPost({
+  id: ROOT_POST_ID,
+  props: {
+    attachments: [
+      {
+        id: 7,
+        color: '#ff0000',
+        title: 'Build failed',
+        text: 'main is red',
+        fields: [{ title: 'Job', value: 'ci', short: true }, {}],
+        actions: [{ id: 'a1', name: 'Retry', integration: { url: 'https://secret.example/hook' } }],
+      },
+    ],
+  },
+});
+const FORMATTED_BOT_ATTACHMENTS = [
+  { color: '#ff0000', title: 'Build failed', text: 'main is red', fields: [{ title: 'Job', value: 'ci', short: true }] },
+];
+
+test('M1: formatMessageAttachments keeps readable fields, drops actions, and tolerates empty or malformed props', () => {
+  assert.deepEqual(formatMessageAttachments(BOT_POST), { attachments: FORMATTED_BOT_ATTACHMENTS });
+  assert.deepEqual(formatMessageAttachments(PLAIN_POST), {});
+  for (const attachments of ['text', 42, null, {}, [], [null, 'x', {}], [{ actions: [] }]]) {
+    assert.deepEqual(formatMessageAttachments(createPost({ props: { attachments } })), {}, JSON.stringify(attachments));
+  }
+});
+
+test('M2: channel history, thread replies and get post return attachments only with include_attachments', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const http = new FakeHttp(() => ({ status: 200, body: createPostsResponse([BOT_POST]) }));
+  const client = createClient(http);
+
+  const off = parseTextContent(await handleGetChannelHistory(client, { channel_id: CHANNEL_ID, limit: 10 }));
+  assert.equal('attachments' in off.posts[0], false);
+  const on = parseTextContent(await handleGetChannelHistory(client, { channel_id: CHANNEL_ID, limit: 10, include_attachments: true }));
+  assert.deepEqual(on.posts[0].attachments, FORMATTED_BOT_ATTACHMENTS);
+
+  const threadArgs = { channel_id: CHANNEL_ID, post_id: ROOT_POST_ID };
+  const threadOff = parseTextContent(await handleGetThreadReplies(client, threadArgs));
+  assert.equal('attachments' in threadOff.posts[0], false);
+  const threadOn = parseTextContent(await handleGetThreadReplies(client, { ...threadArgs, include_attachments: true }));
+  assert.deepEqual(threadOn.posts[0].attachments, FORMATTED_BOT_ATTACHMENTS);
+  assert.deepEqual(threadOn.root_post.attachments, FORMATTED_BOT_ATTACHMENTS);
+
+  const postHttp = new FakeHttp(() => ({ status: 200, body: BOT_POST }));
+  const postClient = createClient(postHttp);
+  assert.equal('attachments' in parseTextContent(await handleGetPost(postClient, { post_id: 'abcdefghijklmnopqrstuvwxyz' })), false);
+  assert.deepEqual(
+    parseTextContent(await handleGetPost(postClient, { post_id: 'abcdefghijklmnopqrstuvwxyz', include_attachments: true })).attachments,
+    FORMATTED_BOT_ATTACHMENTS,
+  );
+});
+
+test('M3: a non-boolean include_attachments is rejected before any request', async () => {
+  const http = new FakeHttp(() => ({ status: 200, body: BOT_POST }));
+  const client = createClient(http);
+  const bad = 'yes' as unknown as boolean;
+
+  for (const result of [
+    await handleGetChannelHistory(client, { channel_id: CHANNEL_ID, include_attachments: bad }),
+    await handleGetThreadReplies(client, { channel_id: CHANNEL_ID, post_id: ROOT_POST_ID, include_attachments: bad }),
+    await handleGetPost(client, { post_id: 'abcdefghijklmnopqrstuvwxyz', include_attachments: bad }),
+  ]) {
+    assert.equal('isError' in result && result.isError, true);
+  }
+  assert.equal(http.records.length, 0);
 });

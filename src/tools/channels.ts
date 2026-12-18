@@ -1,7 +1,7 @@
 import { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { MattermostClient } from "../client.js";
 import { ListChannelsArgs, GetChannelHistoryArgs } from "../types.js";
-import { formatPostAttachments } from "./postFormatting.js";
+import { formatPostAttachments, formatMessageAttachments } from "./postFormatting.js";
 import { createErrorResult } from "./errorResult.js";
 import { findInvalidIdField } from "./mattermostId.js";
 
@@ -69,6 +69,11 @@ export const getChannelHistoryTool: Tool = {
       after_post_id: {
         type: "string",
         description: "Get messages after this post ID",
+      },
+      include_attachments: {
+        type: "boolean",
+        description: "Include message attachments (bots/webhooks: title, text, fields, etc.) from props.attachments as `attachments`. Default false; can be large.",
+        default: false,
       },
     },
     required: ["channel_id"],
@@ -159,6 +164,7 @@ export async function handleGetChannelHistory(
     before_date,
     before_post_id,
     after_post_id,
+    include_attachments = false,
   } = args;
 
   const invalidId = findInvalidIdField({ ...args }, ["channel_id"], ["before_post_id", "after_post_id"]);
@@ -167,6 +173,9 @@ export async function handleGetChannelHistory(
   }
   if (limit !== undefined && limit !== null && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 0)) {
     return createErrorResult("Invalid limit: expected a non-negative integer");
+  }
+  if (typeof include_attachments !== "boolean") {
+    return createErrorResult("Invalid include_attachments: expected a boolean");
   }
   if (typeof page !== "number" || !Number.isInteger(page) || page < 0) {
     return createErrorResult("Invalid page: expected a non-negative integer");
@@ -226,6 +235,7 @@ export async function handleGetChannelHistory(
         reply_count: post.reply_count,
         root_id: post.root_id || null,
         ...formatPostAttachments(post),
+        ...(include_attachments ? formatMessageAttachments(post) : {}),
       };
     });
 
