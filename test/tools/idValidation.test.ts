@@ -11,7 +11,7 @@ import {
   handleReplyToThread,
 } from '../../src/tools/messages.js';
 import { INVALID_EMOJI_NAME_MESSAGE, createInvalidIdMessage } from '../../src/tools/mattermostId.js';
-import { handleGetUserProfile } from '../../src/tools/users.js';
+import { handleGetChannelUsers, handleGetUserProfile } from '../../src/tools/users.js';
 import { FakeHttp } from '../fixtures/fakeHttp.js';
 
 const MATTERMOST_URL = 'https://chat.example.test/api/v4';
@@ -49,6 +49,7 @@ test('V1: every tool rejects an injected id before any HTTP request', async (t) 
       { call: () => handleAddReaction(client, { channel_id: VALID_ID, post_id: injected, emoji_name: 'smile' }), field: 'post_id' },
       { call: () => handleGetThreadReplies(client, { channel_id: VALID_ID, post_id: injected }), field: 'post_id' },
       { call: () => handleGetUserProfile(client, { user_id: injected }), field: 'user_id' },
+      { call: () => handleGetChannelUsers(client, { channel_id: injected }), field: 'channel_id' },
     ];
     for (const { call, field } of cases) {
       assert.equal(errorOf(await call()), createInvalidIdMessage(field), `${field}=${injected}`);

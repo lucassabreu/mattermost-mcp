@@ -393,6 +393,7 @@ The download directory must belong to the user running the server and must not b
 |------|-------------|
 | `mattermost_get_users` | Get a list of users in the workspace |
 | `mattermost_get_user_profile` | Get detailed profile information for a user |
+| `mattermost_get_channel_users` | List the members of a channel (`channel_id`, `limit` up to 200, `page`) |
 
 ### Monitoring Tools
 

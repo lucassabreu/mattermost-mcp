@@ -46,6 +46,12 @@ export interface GetUsersArgs {
   limit?: number;
 }
 
+export interface GetChannelUsersArgs {
+  channel_id: string;
+  page?: number;
+  limit?: number;
+}
+
 export interface GetUserProfileArgs {
   user_id: string;
 }

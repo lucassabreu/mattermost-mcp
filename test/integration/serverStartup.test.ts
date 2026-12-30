@@ -33,7 +33,7 @@ import { environmentWithout, removeDirectories } from '../fixtures/runProcess.js
 const CHILD_PROCESS_TEST_TIMEOUT_MILLISECONDS = 30_000;
 const STATIC_TOKEN = 'static-secret-token-0001';
 const TOOLS_LIST_REQUEST_ID = 2;
-const EXPECTED_TOOL_COUNT = 13;
+const EXPECTED_TOOL_COUNT = 14;
 const UNENCRYPTED_URL_WARNING_FRAGMENT = 'sent without encryption';
 /* The server does not touch the address before a tool call, so a nonexistent host causes no network requests */
 const UNENCRYPTED_REMOTE_MATTERMOST_URL = 'http://chat.example.test/api/v4';

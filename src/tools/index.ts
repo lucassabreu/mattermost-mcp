@@ -28,8 +28,10 @@ import {
 import { 
   getUsersTool, 
   getUserProfileTool,
+  getChannelUsersTool,
   handleGetUsers,
-  handleGetUserProfile
+  handleGetUserProfile,
+  handleGetChannelUsers
 } from "./users.js";
 import {
   runMonitoringTool,
@@ -53,6 +55,7 @@ export const tools: Tool[] = [
   downloadFileTool,
   getUsersTool,
   getUserProfileTool,
+  getChannelUsersTool,
   runMonitoringTool
 ];
 
@@ -91,6 +94,7 @@ export const toolHandlers: Record<string, Function> = {
   mattermost_download_file: handleDownloadFile,
   mattermost_get_users: handleGetUsers,
   mattermost_get_user_profile: handleGetUserProfile,
+  mattermost_get_channel_users: handleGetChannelUsers,
   mattermost_run_monitoring: handleRunMonitoring
 };
 

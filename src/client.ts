@@ -445,6 +445,20 @@ export class MattermostClient {
     return usersArray;
   }
 
+  async getChannelUsers(channelId: string, limit: number = 100, page: number = 0): Promise<User[]> {
+    const url = new URL(`${this.baseUrl}/users`);
+    url.searchParams.append('in_channel', channelId);
+    url.searchParams.append('page', page.toString());
+    url.searchParams.append('per_page', limit.toString());
+
+    return this.request<User[]>({
+      method: HTTP_GET_METHOD,
+      url: url.toString(),
+      failureMessage: 'Failed to get channel users',
+      includeResponseBodyInError: false,
+    });
+  }
+
   async getUserProfile(userId: string): Promise<UserProfile> {
     return this.request<UserProfile>({
       method: HTTP_GET_METHOD,
