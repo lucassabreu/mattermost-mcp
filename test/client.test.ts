@@ -206,6 +206,12 @@ const PUBLIC_METHOD_CALLS: readonly PublicMethodCall[] = [
     serverErrorMessage: `Failed to download file: ${SERVER_ERROR_STATUS_DESCRIPTION}`,
   },
   {
+    name: 'getUserImage',
+    call: (client) => client.getUserImage(OTHER_USER_ID),
+    expectedRequests: [{ method: 'GET', url: `${MATTERMOST_URL}/users/${OTHER_USER_ID}/image`, body: undefined }],
+    serverErrorMessage: `Failed to get user image: ${SERVER_ERROR_STATUS_DESCRIPTION}`,
+  },
+  {
     name: 'addReaction',
     call: (client) => client.addReaction('post-1', 'thumbsup'),
     expectedRequests: [{ method: 'POST', url: `${MATTERMOST_URL}/reactions`, body: '{"post_id":"post-1","emoji_name":"thumbsup"}' }],
@@ -259,7 +265,7 @@ test('C1: every public method sends the current provider token and keeps its req
       typeof Object.getOwnPropertyDescriptor(MattermostClient.prototype, name)?.value === 'function' &&
       !NON_API_MEMBER_NAMES.includes(name),
   );
-  assert.equal(PUBLIC_METHOD_CALLS.length, 17);
+  assert.equal(PUBLIC_METHOD_CALLS.length, 18);
   assert.deepEqual([...prototypeMethodNames].sort(), PUBLIC_METHOD_CALLS.map(({ name }) => name).sort());
 
   const provider = new ScriptedTokenProvider(AUTHENTICATION_MODES.BROWSER, FIRST_PROVIDER_TOKEN, undefined);

@@ -11,7 +11,7 @@ import {
   handleReplyToThread,
 } from '../../src/tools/messages.js';
 import { INVALID_EMOJI_NAME_MESSAGE, createInvalidIdMessage } from '../../src/tools/mattermostId.js';
-import { handleGetChannelUsers, handleGetUserProfile } from '../../src/tools/users.js';
+import { handleDownloadProfilePictures, handleGetChannelUsers, handleGetUserProfile } from '../../src/tools/users.js';
 import { FakeHttp } from '../fixtures/fakeHttp.js';
 
 const MATTERMOST_URL = 'https://chat.example.test/api/v4';
@@ -54,6 +54,7 @@ test('V1: every tool rejects an injected id before any HTTP request', async (t) 
     for (const { call, field } of cases) {
       assert.equal(errorOf(await call()), createInvalidIdMessage(field), `${field}=${injected}`);
     }
+    assert.match(errorOf(await handleDownloadProfilePictures(client, { user_ids: [VALID_ID, injected] })), /Invalid user_ids/, injected);
   }
   assert.equal(http.records.length, 0);
 });

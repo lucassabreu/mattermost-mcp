@@ -56,6 +56,11 @@ export interface GetUserProfileArgs {
   user_id: string;
 }
 
+export interface DownloadProfilePicturesArgs {
+  user_ids: string[];
+  inline?: boolean;
+}
+
 export interface GetFileInfoArgs {
   file_id: string;
 }
