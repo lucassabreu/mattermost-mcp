@@ -218,6 +218,12 @@ const PUBLIC_METHOD_CALLS: readonly PublicMethodCall[] = [
     serverErrorMessage: `Failed to get users: ${SERVER_ERROR_STATUS_DESCRIPTION}`,
   },
   {
+    name: 'getChannelUsers',
+    call: (client) => client.getChannelUsers(CHANNEL_ID),
+    expectedRequests: [{ method: 'GET', url: `${MATTERMOST_URL}/users?in_channel=${CHANNEL_ID}&page=0&per_page=100`, body: undefined }],
+    serverErrorMessage: `Failed to get channel users: ${SERVER_ERROR_STATUS_DESCRIPTION}`,
+  },
+  {
     name: 'getUserProfile',
     call: (client) => client.getUserProfile(OTHER_USER_ID),
     expectedRequests: [{ method: 'GET', url: `${MATTERMOST_URL}/users/${OTHER_USER_ID}`, body: undefined }],
@@ -253,7 +259,7 @@ test('C1: every public method sends the current provider token and keeps its req
       typeof Object.getOwnPropertyDescriptor(MattermostClient.prototype, name)?.value === 'function' &&
       !NON_API_MEMBER_NAMES.includes(name),
   );
-  assert.equal(PUBLIC_METHOD_CALLS.length, 16);
+  assert.equal(PUBLIC_METHOD_CALLS.length, 17);
   assert.deepEqual([...prototypeMethodNames].sort(), PUBLIC_METHOD_CALLS.map(({ name }) => name).sort());
 
   const provider = new ScriptedTokenProvider(AUTHENTICATION_MODES.BROWSER, FIRST_PROVIDER_TOKEN, undefined);

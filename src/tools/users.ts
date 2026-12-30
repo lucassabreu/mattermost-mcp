@@ -1,6 +1,6 @@
 import { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { MattermostClient } from "../client.js";
-import { GetUsersArgs, GetUserProfileArgs } from "../types.js";
+import { GetUsersArgs, GetUserProfileArgs, GetChannelUsersArgs, User } from "../types.js";
 import { createErrorResult } from "./errorResult.js";
 import { createInvalidIdMessage, isValidMattermostId } from "./mattermostId.js";
 
@@ -25,6 +25,35 @@ export const getUsersTool: Tool = {
   },
 };
 
+/** Mattermost API maximum per page */
+const MAX_USERS_PER_PAGE = 200;
+
+// Tool definition for getting the users of a channel
+export const getChannelUsersTool: Tool = {
+  name: "mattermost_get_channel_users",
+  description: "Get a list of the users who are members of a channel, with pagination",
+  inputSchema: {
+    type: "object",
+    properties: {
+      channel_id: {
+        type: "string",
+        description: "The ID of the channel",
+      },
+      limit: {
+        type: "number",
+        description: "Maximum number of users to return (default 100, max 200)",
+        default: 100,
+      },
+      page: {
+        type: "number",
+        description: "Page number for pagination (starting from 0)",
+        default: 0,
+      },
+    },
+    required: ["channel_id"],
+  },
+};
+
 // Tool definition for getting user profile
 export const getUserProfileTool: Tool = {
   name: "mattermost_get_user_profile",
@@ -41,6 +70,21 @@ export const getUserProfileTool: Tool = {
   },
 };
 
+/** User fields returned by the user list tools */
+function formatUser(user: User) {
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    first_name: user.first_name,
+    last_name: user.last_name,
+    nickname: user.nickname,
+    position: user.position,
+    roles: user.roles,
+    is_bot: user.is_bot,
+  };
+}
+
 // Tool handler for getting users
 export async function handleGetUsers(
   client: MattermostClient,
@@ -53,17 +97,7 @@ export async function handleGetUsers(
     const response = await client.getUsers(limit, page);
     
     // Format the response for better readability
-    const formattedUsers = response.users.map(user => ({
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      first_name: user.first_name,
-      last_name: user.last_name,
-      nickname: user.nickname,
-      position: user.position,
-      roles: user.roles,
-      is_bot: user.is_bot,
-    }));
+    const formattedUsers = response.users.map(formatUser);
     
     return {
       content: [
@@ -91,6 +125,46 @@ export async function handleGetUsers(
       ],
       isError: true,
     };
+  }
+}
+
+// Tool handler for getting the users of a channel
+export async function handleGetChannelUsers(
+  client: MattermostClient,
+  args: GetChannelUsersArgs
+) {
+  const { channel_id, limit = 100, page = 0 } = args;
+  if (!isValidMattermostId(channel_id)) {
+    return createErrorResult(createInvalidIdMessage("channel_id"));
+  }
+  if (!Number.isInteger(limit) || limit < 0) {
+    return createErrorResult("Invalid limit: expected a non-negative integer");
+  }
+  if (!Number.isInteger(page) || page < 0) {
+    return createErrorResult("Invalid page: expected a non-negative integer");
+  }
+  /* 0 means the default, as in mattermost_get_users */
+  const perPage = Math.min(limit || 100, MAX_USERS_PER_PAGE);
+
+  try {
+    const users = await client.getChannelUsers(channel_id, perPage, page);
+
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            users: users.map(user => ({ ...formatUser(user), is_deactivated: user.delete_at > 0 })),
+            page,
+            per_page: perPage,
+            has_more: users.length === perPage,
+          }, null, 2),
+        },
+      ],
+    };
+  } catch (error) {
+    console.error("Error getting channel users:", error);
+    return createErrorResult(error instanceof Error ? error.message : String(error));
   }
 }
 
