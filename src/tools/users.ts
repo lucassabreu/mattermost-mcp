@@ -1,7 +1,16 @@
 import { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { join } from "node:path";
+import { MattermostAuthenticationError } from "../authentication/runtime.js";
 import { MattermostClient } from "../client.js";
-import { GetUsersArgs, GetUserProfileArgs, GetChannelUsersArgs, User } from "../types.js";
+import { DownloadProfilePicturesArgs, GetUsersArgs, GetUserProfileArgs, GetChannelUsersArgs, User } from "../types.js";
 import { createErrorResult } from "./errorResult.js";
+import {
+  NODE_FILE_SYSTEM,
+  assertTargetWritable,
+  decideInlineImage,
+  prepareDownloadDirectory,
+  saveDownload,
+} from "./files.js";
 import { createInvalidIdMessage, isValidMattermostId } from "./mattermostId.js";
 
 // Tool definition for getting users
@@ -67,6 +76,34 @@ export const getUserProfileTool: Tool = {
       },
     },
     required: ["user_id"],
+  },
+};
+
+export const MAX_PROFILE_PICTURE_USERS = 50;
+export const INVALID_USER_IDS_MESSAGE = `Invalid user_ids: expected 1 to ${MAX_PROFILE_PICTURE_USERS} 26-character Mattermost ids`;
+
+/** Mattermost converts every profile picture to PNG */
+const PROFILE_PICTURE_MIME_TYPE = "image/png";
+
+export const downloadProfilePicturesTool: Tool = {
+  name: "mattermost_download_profile_pictures",
+  description: `Download the profile pictures of up to ${MAX_PROFILE_PICTURE_USERS} users to the server's download directory and return their absolute paths. Each picture is saved as {user_id}_avatar.png, replacing an earlier download. With inline=true pictures up to 1 MB are also returned as image content.`,
+  inputSchema: {
+    type: "object",
+    properties: {
+      user_ids: {
+        type: "array",
+        items: { type: "string" },
+        minItems: 1,
+        description: "The IDs of the users (26 characters each)",
+      },
+      inline: {
+        type: "boolean",
+        description: "If true, also return the pictures as image content",
+        default: false,
+      },
+    },
+    required: ["user_ids"],
   },
 };
 
@@ -164,6 +201,64 @@ export async function handleGetChannelUsers(
     };
   } catch (error) {
     console.error("Error getting channel users:", error);
+    return createErrorResult(error instanceof Error ? error.message : String(error));
+  }
+}
+
+export async function handleDownloadProfilePictures(
+  client: MattermostClient,
+  args: DownloadProfilePicturesArgs,
+  dependencies: { downloadDirectory: string } = { downloadDirectory: client.downloadDirectory }
+) {
+  const { user_ids, inline = false } = args;
+  if (!Array.isArray(user_ids) || !user_ids.every(isValidMattermostId)) {
+    return createErrorResult(INVALID_USER_IDS_MESSAGE);
+  }
+  const userIds = [...new Set(user_ids)];
+  if (userIds.length === 0 || userIds.length > MAX_PROFILE_PICTURE_USERS) {
+    return createErrorResult(INVALID_USER_IDS_MESSAGE);
+  }
+
+  try {
+    const directory = await prepareDownloadDirectory(dependencies.downloadDirectory);
+    const pictures: Array<Record<string, string | number>> = [];
+    const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
+    let failures = 0;
+
+    for (const userId of userIds) {
+      try {
+        const path = join(directory, `${userId}_avatar.png`);
+        await assertTargetWritable(path, true);
+        await saveDownload(() => client.getUserImage(userId), path);
+        const { size } = await NODE_FILE_SYSTEM.stat(path);
+        const picture: Record<string, string | number> = { user_id: userId, path, size };
+        if (inline) {
+          const decision = decideInlineImage(PROFILE_PICTURE_MIME_TYPE, size);
+          if (decision.inline) {
+            const data = (await NODE_FILE_SYSTEM.readFile(path)).toString("base64");
+            images.push({ type: "image", data, mimeType: PROFILE_PICTURE_MIME_TYPE });
+          } else {
+            picture.inline_skipped_reason = decision.reason;
+          }
+        }
+        pictures.push(picture);
+      } catch (error) {
+        /* Sign-in failed or the call was cancelled: the next user would hit the same */
+        if (error instanceof MattermostAuthenticationError) {
+          throw error;
+        }
+        console.error("Error downloading profile picture:", error);
+        failures++;
+        pictures.push({ user_id: userId, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
+    return {
+      content: [{ type: "text" as const, text: JSON.stringify({ pictures }, null, 2) }, ...images],
+      ...(failures === userIds.length ? { isError: true } : {}),
+    };
+  } catch (error) {
+    console.error("Error downloading profile pictures:", error);
     return createErrorResult(error instanceof Error ? error.message : String(error));
   }
 }

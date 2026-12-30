@@ -177,7 +177,7 @@ The server supports multiple configuration methods with the following priority (
 | `--token <token>` | Mattermost personal access token |
 | `--team-id <id>` | Mattermost team ID |
 | `--read-only` | Disable every tool that changes Mattermost, see [Read-only mode](#read-only-mode) |
-| `--download-dir <dir>` | Folder that `mattermost_download_file` saves into (default: `<tmp>/mattermost-mcp`) |
+| `--download-dir <dir>` | Folder that `mattermost_download_file` and `mattermost_download_profile_pictures` save into (default: `<tmp>/mattermost-mcp`) |
 | `--run-monitoring` | Run topic monitoring immediately on startup |
 | `--exit-after-monitoring` | Exit after running monitoring (use with --run-monitoring) |
 | `--help` | Show help message |
@@ -192,7 +192,7 @@ Prefer `MATTERMOST_TOKEN` over `--token`: command-line arguments are visible to 
 | `MATTERMOST_TOKEN` | Mattermost personal access token (optional: without it the server uses [browser sign-in](#browser-sign-in-no-token)) |
 | `MATTERMOST_TEAM_ID` | Mattermost team ID |
 | `MATTERMOST_READ_ONLY` | `1`, `true`, `yes` or `on` enables [read-only mode](#read-only-mode) |
-| `MATTERMOST_MCP_DOWNLOAD_DIR` | Folder that `mattermost_download_file` saves into (default: `<tmp>/mattermost-mcp`) |
+| `MATTERMOST_MCP_DOWNLOAD_DIR` | Folder that `mattermost_download_file` and `mattermost_download_profile_pictures` save into (default: `<tmp>/mattermost-mcp`) |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | Proxy for the automatic Chromium download in browser sign-in |
 | `PLAYWRIGHT_DOWNLOAD_HOST`, `PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT` | Mirror and connection timeout for the automatic Chromium download |
 
@@ -224,7 +224,7 @@ Start the server with `--read-only`, `MATTERMOST_READ_ONLY=1` or `"readOnly": tr
 - `mattermost_post_message`, `mattermost_reply_to_thread`, `mattermost_add_reaction`, `mattermost_edit_post` and `mattermost_run_monitoring` are removed from the tool list, and a call by name is refused.
 - The client also refuses every non-GET request to Mattermost.
 - Topic monitoring does not start, because it posts notifications.
-- Reading channels, posts, threads, users and files, and `mattermost_download_file`, keep working.
+- Reading channels, posts, threads, users and files, `mattermost_download_file` and `mattermost_download_profile_pictures`, keep working.
 
 ```json
 {
@@ -248,6 +248,7 @@ Start the server with `--read-only`, `MATTERMOST_READ_ONLY=1` or `"readOnly": tr
 Messages and files in Mattermost are written by other people, and the model reads them as tool output. A message can try to make the model call other tools (prompt injection). The server limits what such a message can reach:
 
 - `mattermost_download_file` writes only inside the download directory. Absolute paths, `~`, `..` and symlinks leading outside are rejected, and an existing file is replaced only with `overwrite: true`.
+- `mattermost_download_profile_pictures` writes only `{user_id}_avatar.png` files directly in the download directory.
 - Every channel, post, user and file id is checked to be a 26-character Mattermost id before any request.
 - Use read-only mode, or keep manual approval for the write tools in your client, so a message cannot make the model post, edit or react on your behalf.
 - Prefer a token of a dedicated, low-privilege account over an administrator's.
@@ -394,6 +395,14 @@ The download directory must belong to the user running the server and must not b
 | `mattermost_get_users` | Get a list of users in the workspace |
 | `mattermost_get_user_profile` | Get detailed profile information for a user |
 | `mattermost_get_channel_users` | List the members of a channel (`channel_id`, `limit` up to 200, `page`) |
+| `mattermost_download_profile_pictures` | Download the profile pictures of one or more users into the download directory |
+
+#### `mattermost_download_profile_pictures` Options
+
+- `user_ids` (required): 1 to 50 user ids, duplicates are ignored
+- `inline` (default: false): Also return the pictures as MCP image content, up to 1 MB each
+
+Each picture is saved as `{user_id}_avatar.png` in the [download directory](#file-tools), replacing an earlier download. Users without an uploaded picture get the one Mattermost generates. The result lists `path` and `size` per user, or `error` for a user whose picture could not be downloaded.
 
 ### Monitoring Tools
 

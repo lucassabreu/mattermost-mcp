@@ -410,6 +410,16 @@ export class MattermostClient {
     });
   }
 
+  /** The server sends a generated picture when the user has not uploaded one */
+  async getUserImage(userId: string): Promise<NodeJS.ReadableStream> {
+    return this.requestBinary({
+      method: HTTP_GET_METHOD,
+      url: `${this.baseUrl}/users/${encodeURIComponent(userId)}/image`,
+      failureMessage: 'Failed to get user image',
+      includeResponseBodyInError: false,
+    });
+  }
+
   async addReaction(postId: string, emojiName: string): Promise<Reaction> {
     return this.request<Reaction>({
       method: HTTP_POST_METHOD,

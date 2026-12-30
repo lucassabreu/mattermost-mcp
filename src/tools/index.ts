@@ -29,6 +29,8 @@ import {
   getUsersTool, 
   getUserProfileTool,
   getChannelUsersTool,
+  downloadProfilePicturesTool,
+  handleDownloadProfilePictures,
   handleGetUsers,
   handleGetUserProfile,
   handleGetChannelUsers
@@ -56,6 +58,7 @@ export const tools: Tool[] = [
   getUsersTool,
   getUserProfileTool,
   getChannelUsersTool,
+  downloadProfilePicturesTool,
   runMonitoringTool
 ];
 
@@ -95,6 +98,7 @@ export const toolHandlers: Record<string, Function> = {
   mattermost_get_users: handleGetUsers,
   mattermost_get_user_profile: handleGetUserProfile,
   mattermost_get_channel_users: handleGetChannelUsers,
+  mattermost_download_profile_pictures: handleDownloadProfilePictures,
   mattermost_run_monitoring: handleRunMonitoring
 };
 

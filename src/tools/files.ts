@@ -62,7 +62,7 @@ export interface DownloadFileDependencies {
   fileSystem?: DownloadFileSystem;
 }
 
-const NODE_FILE_SYSTEM: DownloadFileSystem = { rm, stat, readFile };
+export const NODE_FILE_SYSTEM: DownloadFileSystem = { rm, stat, readFile };
 
 export type InlineImageDecision = { inline: true } | { inline: false; reason: string };
 
@@ -239,7 +239,7 @@ export async function resolveDownloadTarget(options: DownloadTargetOptions): Pro
 }
 
 /** An existing entry at the target is replaced only with overwrite; a symlink is never written through */
-async function assertTargetWritable(targetPath: string, overwrite: boolean): Promise<void> {
+export async function assertTargetWritable(targetPath: string, overwrite: boolean): Promise<void> {
   let targetStats;
   try {
     targetStats = await lstat(targetPath);
@@ -254,6 +254,22 @@ async function assertTargetWritable(targetPath: string, overwrite: boolean): Pro
   }
   if (!overwrite) {
     throw new DownloadPathError(createFileExistsMessage(targetPath));
+  }
+}
+
+/** Write to a temporary file and rename: on failure the old file at the same path is untouched, parallel downloads do not collide */
+export async function saveDownload(
+  openBody: () => Promise<NodeJS.ReadableStream>,
+  targetPath: string,
+  fileSystem: DownloadFileSystem = NODE_FILE_SYSTEM,
+): Promise<void> {
+  const partialPath = join(dirname(targetPath), `.${basename(targetPath)}.${randomUUID()}${PARTIAL_FILE_SUFFIX}`);
+  try {
+    await pipeline(await openBody(), createWriteStream(partialPath, { flags: "wx" }));
+    await rename(partialPath, targetPath);
+  } catch (error) {
+    await fileSystem.rm(partialPath, { force: true }).catch(() => undefined);
+    throw error;
   }
 }
 
@@ -325,7 +341,6 @@ export async function handleDownloadFile(
   }
   const { fileSystem = NODE_FILE_SYSTEM, downloadDirectory } = dependencies;
 
-  let partialPath: string | undefined;
   try {
     if (output_path) {
       assertSafeOutputPath(output_path, resolve(downloadDirectory));
@@ -344,12 +359,7 @@ export async function handleDownloadFile(
     await mkdir(dirname(targetPath), { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
     await assertInsideAfterSymlinks(realDownloadDirectory, dirname(targetPath));
 
-    /* Write to a temporary file and rename: on failure the old file at the same path is untouched, parallel downloads do not collide */
-    partialPath = join(dirname(targetPath), `.${basename(targetPath)}.${randomUUID()}${PARTIAL_FILE_SUFFIX}`);
-    const body = await client.downloadFile(file_id);
-    await pipeline(body, createWriteStream(partialPath, { flags: "wx" }));
-    await rename(partialPath, targetPath);
-    partialPath = undefined;
+    await saveDownload(() => client.downloadFile(file_id), targetPath, fileSystem);
 
     let imageData: string | undefined;
     if (inlineDecision?.inline) {
@@ -386,9 +396,6 @@ export async function handleDownloadFile(
 
     return { content };
   } catch (error) {
-    if (partialPath !== undefined) {
-      await fileSystem.rm(partialPath, { force: true }).catch(() => undefined);
-    }
     console.error("Error downloading file:", error);
     return createErrorResult(describeFileError(error, file_id));
   }
